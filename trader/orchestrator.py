@@ -64,16 +64,31 @@ def _intraday_pool(rows,entry,market):
     for i in range(1,78):
         if not pool[i]:pool[i]=fallback
     return pool
-def _paper_fill(ledger,order,quote,now,execute):
+def _paper_fill(ledger,order,quote,now,execute,starting_cash=0,max_positions=5,trading_date=None):
     fp=order["fingerprint"]
-    if any(x.get("fingerprint")==fp for x in ledger.get("orders",[])):
+    ledger.setdefault("orders",[]);ledger.setdefault("cash",float(starting_cash));ledger.setdefault("positions",{})
+    if any(x.get("fingerprint")==fp for x in ledger["orders"]):
         return {"status":"DUPLICATE_BLOCK","reason":"identical order already exists in local paper ledger"}
-    record={"fingerprint":fp,"order":order,"quote":quote,"created_at":now.isoformat(),"mode":"paper","status":"PAPER_READY"}
+    qty=int(order.get("qty",0));price=float(quote.get("price",0));slippage=float(order.get("slippage_bps",0))
+    if qty<=0 or not math.isfinite(price) or price<=0 or not math.isfinite(slippage) or not 0<=slippage<=1000:
+        return {"status":"INVALID_ORDER_BLOCK","reason":"paper quantity, quote or slippage is invalid"}
+    open_positions=[p for p in ledger["positions"].values() if int(p.get("quantity",0))>0]
+    if order["symbol"] not in ledger["positions"] and len(open_positions)>=max_positions:
+        return {"status":"RISK_BLOCK","reason":"max_open_positions reached"}
+    fill=round(price*(1+slippage/10000),8);notional=round(fill*qty,2)
+    if notional>float(ledger["cash"])+0.01:
+        return {"status":"CASH_BLOCK","reason":"paper account does not have enough settled cash"}
+    record={"fingerprint":fp,"order":order,"quote":quote,"created_at":now.isoformat(),
+      "trading_date":trading_date or now.date().isoformat(),"mode":"paper","status":"PAPER_READY",
+      "estimated_fill_price":fill,"estimated_notional":notional}
     if execute:
-        record["status"]="SIMULATED_FILLED"
-        record["fill_price"]=round(float(quote["price"])*(1+float(order.get("slippage_bps",0))/10000),8)
+        record["status"]="SIMULATED_FILLED";record["fill_price"]=fill;record["notional"]=notional
         record["fill_note"]="Local simulated fill only; no broker or exchange received an order."
-    ledger.setdefault("orders",[]).append(record)
+        ledger["cash"]=round(float(ledger["cash"])-notional,2)
+        pos=ledger["positions"].setdefault(order["symbol"],{"quantity":0,"average_price":0,"currency":order.get("currency")})
+        old=int(pos["quantity"]);new=old+qty
+        pos["average_price"]=round((old*float(pos["average_price"])+notional)/new,8);pos["quantity"]=new
+    ledger["orders"].append(record)
     return record
 def run(market="US",exchange=None,symbols=None,config_path="trader/config.json",metadata_path="trader/instruments.json",
         execute_paper=False,now=None,offline_dir=None):
@@ -171,7 +186,7 @@ def run(market="US",exchange=None,symbols=None,config_path="trader/config.json",
             else:
                 item["stages"].append({"skill":"trader-analyst","status":"NOT_APPLICABLE","note":"SEC XBRL does not cover most Indian issuers; no Indian filing adapter is configured."})
                 item["stages"].append({"skill":"trader-pelosi","status":"NOT_APPLICABLE","note":"US House PTR data is not relevant to NSE/BSE issuers."})
-            item["paper_order"]=_paper_fill(ledger,order,quote,clock,bool(execute_paper and cfg.get("mode","paper")=="paper"),float(cfg["account_value"]),int(cfg.get("max_open_positions",5)))
+            item["paper_order"]=_paper_fill(ledger,order,quote,clock,bool(execute_paper and cfg.get("mode","paper")=="paper"),float(cfg["account_value"]),int(cfg.get("max_open_positions",5)),today_local)
         except (ProviderError,ValueError,KeyError,TypeError,OverflowError,RuntimeError) as exc:
             item["status"]="BLOCK";item["reason"]=str(exc)
         else:item["status"]=item.get("paper_order",{}).get("status","PAPER_READY")
