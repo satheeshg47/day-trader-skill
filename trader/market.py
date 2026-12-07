@@ -38,13 +38,13 @@ US_EARLY_CLOSE = {
 }
 IN_HOLIDAYS = {
  "NSE": {"2026-01-15","2026-01-26","2026-03-03","2026-03-26","2026-03-31","2026-04-03","2026-04-14","2026-05-01","2026-05-28","2026-06-26","2026-09-14","2026-10-02","2026-10-20","2026-11-10","2026-11-24","2026-12-25"},
- # BSE equity calendar includes exchange-specific dates in addition to common dates.
- "BSE": {"2026-01-15","2026-01-26","2026-02-19","2026-03-03","2026-03-19","2026-03-26","2026-03-31","2026-04-01","2026-04-03","2026-04-14","2026-05-01","2026-05-28","2026-06-26","2026-08-26","2026-09-14","2026-10-02","2026-10-20","2026-11-10","2026-11-24","2026-12-25"},
+ # BSE equity and equity-derivatives weekday closures match the NSE 2026 dates; do not include currency-derivatives-only holidays.
+ "BSE": {"2026-01-15","2026-01-26","2026-03-03","2026-03-26","2026-03-31","2026-04-03","2026-04-14","2026-05-01","2026-05-28","2026-06-26","2026-09-14","2026-10-02","2026-10-20","2026-11-10","2026-11-24","2026-12-25"},
 }
 CALENDAR_SOURCES = {
  "US": "https://www.nyse.com/trade/hours-calendars (2026-2028)",
  "NSE": "https://archives.nseindia.com/content/circulars/CMTR71775.pdf (2026; plus NSE/CMTR/72260 addendum)",
- "BSE": "https://www.steelcitynettrade.com/Circulars/BSE-Trading%20Holidays%20for%20the%20Calendar%20Year%202026%20for%20Equity%20and%20Equity%20Derivatives%20Segments.pdf (2026)",
+ "BSE": "BSE Notice 20251212-8 plus Notice 20260112-8 (2026 equity segment); https://ebs.publicnow.com/view/D4BE5C5CC7A53646FD58A2FB3A2C7ABA58C8CFC9",
 }
 def spec(market="US", exchange=None):
     m=str(market or "US").upper()
