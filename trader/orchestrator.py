@@ -158,7 +158,7 @@ def run(market="US",exchange=None,symbols=None,config_path="trader/config.json",
                 stamp=datetime.fromisoformat(headline["published_at"].replace("Z","+00:00"))
                 if stamp>now_utc.replace(tzinfo=None).replace(tzinfo=timezone.utc)+__import__("datetime").timedelta(minutes=10):
                     raise ValueError("news feed returned a future-dated headline")
-                converted.append({"id":headline["url"],"ticker":symbol,"title":headline["title"],"url":headline["url"],"time":stamp})
+                converted.append({"id":headline["url"],"ticker":symbol,"title":headline["title"],"url":headline["url"],"link":headline["url"],"time":stamp})
             news_items=skills["news"].dedupe(converted)
             news_items=skills["news"].select(news_items,{},now_utc,hours=float(cfg.get("news_max_age_hours",48)),show_all=True)
             item["stages"].append({"skill":"trader-news","status":"PASS","headline_count":len(news_items),"headlines":news_items[:5]})
@@ -233,7 +233,7 @@ def run(market="US",exchange=None,symbols=None,config_path="trader/config.json",
                         if cik:
                             facts=fetcher.json(skills["analyst"].FACTS_URL%cik,"companyfacts-"+cik)
                             analysis=skills["analyst"].analyse(facts,quarters=4,name=name)
-                            item["stages"].append({"skill":"trader-analyst","status":"PASS","latest_period":(analysis.get("quarters") or [{}])[0].get("end")})
+                            item["stages"].append({"skill":"trader-analyst","status":"PASS","latest_period":(analysis.get("rows") or [{}])[0].get("end")})
                         else:item["stages"].append({"skill":"trader-analyst","status":"NO_CIK","note":"No SEC XBRL issuer match"})
                     except Exception as research_error:item["stages"].append({"skill":"trader-analyst","status":"ERROR","error":str(research_error)})
                 else:item["stages"].append({"skill":"trader-analyst","status":"SKIPPED","note":"Set sec_user_agent in config to enable SEC requests"})
