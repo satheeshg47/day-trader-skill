@@ -13,7 +13,7 @@ def evaluate(c,cfg,now):
  try:
   symbol=normalize_symbol(c.get("symbol",""),market,c.get("exchange")); entry=float(c["entry"]); stop=float(c["stop"])
   sess=session_status(now,market,cfg.get("calendar_verified") is True)
-  if not sess["calendar_known"]: return {"status":"BLOCK","reason":"official exchange holiday calendar is not verified in config"}
+  if not sess["calendar_known"] or not sess["reference_holiday_data_present"]: return {"status":"BLOCK","reason":"official exchange holiday calendar is not verified for this year"}
   if not sess["is_open"]: return {"status":"BLOCK","reason":"market is closed"}
   if c.get("news_block",False): return {"status":"BLOCK","reason":"news/catalyst gate blocked"}
   if c.get("simulation_passed") is not True: return {"status":"BLOCK","reason":"simulation not explicitly passed"}
