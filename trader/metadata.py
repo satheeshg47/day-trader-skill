@@ -37,7 +37,7 @@ def import_csv(input_path,market,exchange,mapping,source_url,as_of,output_path):
             if instrument_type not in ("EQ","EQUITY","CASH_EQUITY") or segment not in ("CM","CASH","EQUITY","NSE_CM","BSE_EQ"):
                 raise ValueError("non-cash-equity instrument at CSV line %d"%line)
             instruments.append({"symbol":symbol,"exchange":s.exchange,"currency":s.currency,"tick_size":tick,
-                "lot_size":lot,"margin_rate":margin,"as_of":stamp.isoformat(),"source":source_url})
+                "lot_size":lot,"margin_rate":margin,"instrument_type":instrument_type,"segment":segment,"as_of":stamp.isoformat(),"source":source_url})
             seen.add(symbol)
     if not instruments:raise ValueError("instrument CSV contained no valid rows")
     doc={"market":s.market,"exchange":s.exchange,"source":source_url,"as_of":stamp.isoformat(),
