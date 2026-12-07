@@ -4,11 +4,11 @@ No live broker API is called. All fills are local simulations.
 import argparse, importlib.util, json, math, os, sys
 from datetime import datetime, timezone
 from pathlib import Path
+ROOT=Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path: sys.path.insert(0,str(ROOT))
 from trader.market import (normalize_symbol, spec, session_status, session_for, to_market, market_to_utc,
     load_instrument_metadata, position_size, round_to_tick)
 from trader.providers import fetch_chart, fetch_quote, fetch_news, ProviderError
-
-ROOT=Path(__file__).resolve().parent.parent
 def _load_skill(name,relative):
     path=ROOT/relative
     module_name="skill_"+name.replace("-","_")
