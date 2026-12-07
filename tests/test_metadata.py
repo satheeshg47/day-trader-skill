@@ -7,10 +7,10 @@ class MetadataImportTests(unittest.TestCase):
   with tempfile.TemporaryDirectory() as d:
    source=os.path.join(d,"master.csv")
    with open(source,"w",newline="") as f:
-    w=csv.DictWriter(f,fieldnames=["SYMBOL","TICK","LOT","MARGIN","CCY"]);w.writeheader()
-    w.writerow({"SYMBOL":"RELIANCE","TICK":"0.05","LOT":"1","MARGIN":"1.0","CCY":"INR"})
+    w=csv.DictWriter(f,fieldnames=["SYMBOL","TICK","LOT","MARGIN","CCY","TYPE","SEGMENT"]);w.writeheader()
+    w.writerow({"SYMBOL":"RELIANCE","TICK":"0.05","LOT":"1","MARGIN":"1.0","CCY":"INR","TYPE":"EQ","SEGMENT":"CM"})
    out=os.path.join(d,"instruments.json")
-   mapping={"symbol":"SYMBOL","tick_size":"TICK","lot_size":"LOT","margin_rate":"MARGIN","currency":"CCY"}
+   mapping={"symbol":"SYMBOL","tick_size":"TICK","lot_size":"LOT","margin_rate":"MARGIN","currency":"CCY","instrument_type":"TYPE","segment":"SEGMENT"}
    result=import_csv(source,"IN","NSE",mapping,"https://broker.example.com/master.csv","2026-12-07T08:00:00Z",out)
    self.assertEqual(result["count"],1)
    row=load_instrument_metadata(out,"RELIANCE","IN","NSE",datetime(2026,12,7,9,0,tzinfo=timezone.utc))
