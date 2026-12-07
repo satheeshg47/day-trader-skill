@@ -32,6 +32,10 @@ def import_csv(input_path,market,exchange,mapping,source_url,as_of,output_path):
             currency=(row.get(mapping["currency"]) or "").strip().upper()
             if not math.isfinite(tick) or tick<=0 or lot<1 or not 0<margin<=1 or currency!=s.currency:
                 raise ValueError("invalid tick/lot/margin/currency at CSV line %d"%line)
+            instrument_type=(row.get(mapping["instrument_type"]) or "").strip().upper()
+            segment=(row.get(mapping["segment"]) or "").strip().upper()
+            if instrument_type not in ("EQ","EQUITY","CASH_EQUITY") or segment not in ("CM","CASH","EQUITY","NSE_CM","BSE_EQ"):
+                raise ValueError("non-cash-equity instrument at CSV line %d"%line)
             instruments.append({"symbol":symbol,"exchange":s.exchange,"currency":s.currency,"tick_size":tick,
                 "lot_size":lot,"margin_rate":margin,"as_of":stamp.isoformat(),"source":source_url})
             seen.add(symbol)
@@ -45,7 +49,7 @@ def import_csv(input_path,market,exchange,mapping,source_url,as_of,output_path):
 def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--market",choices=["US","IN"],default="IN");p.add_argument("--exchange",choices=["NSE","BSE","NYSE","NASDAQ"],default="NSE")
-    p.add_argument("--input");p.add_argument("--url",help="download current CSV from an HTTPS exchange/broker URL");p.add_argument("--mapping",required=True,help="JSON column map for symbol,tick_size,lot_size,margin_rate,currency")
+    p.add_argument("--input");p.add_argument("--url",help="download current CSV from an HTTPS exchange/broker URL");p.add_argument("--mapping",required=True,help="JSON column map for symbol,tick_size,lot_size,margin_rate,currency,instrument_type,segment")
     p.add_argument("--source-url");p.add_argument("--as-of",required=True);p.add_argument("--output",default="trader/instruments.json")
     a=p.parse_args(argv)
     try:
