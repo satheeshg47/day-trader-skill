@@ -701,6 +701,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description="Exit Planner (trader-exit): the stop and target before the entry.")
     ap.add_argument("--market", choices=["US","IN"], default="US", help="market context; default US")
     ap.add_argument("--exchange", choices=["NYSE","NASDAQ","NSE","BSE"], help="exchange for the selected market")
+    ap.add_argument("--tick-size", type=float, help="required for standalone Indian exit plans; load from current instrument master")
     sub = ap.add_subparsers(dest="cmd")
     p = sub.add_parser("plan", help="set the stop and target")
     p.add_argument("--from", dest="from_path", metavar="PATH", help="entry.json to plan from (default trader/entry.json)")
@@ -730,6 +731,13 @@ def main(argv=None):
     p.add_argument("--json", action="store_true")
     a = ap.parse_args(argv)
     _configure_market(globals(), a.market, a.exchange)
+    if a.market == "IN":
+        if not a.tick_size or a.tick_size <= 0:
+            print("exit: Indian plans require --tick-size from current instrument metadata; use orchestrator for automatic metadata validation", file=sys.stderr)
+            return 2
+        from trader.market import ceil_to_tick, floor_to_tick
+        cents = lambda value: Decimal(str(ceil_to_tick(float(value), "IN", a.tick_size, a.exchange)))
+        floor_cents = lambda value: Decimal(str(floor_to_tick(float(value), "IN", a.tick_size, a.exchange)))
     if not a.cmd:
         ap.print_help()
         return 1
