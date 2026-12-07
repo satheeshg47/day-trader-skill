@@ -144,12 +144,21 @@ def run(market="US",exchange=None,symbols=None,config_path="trader/config.json",
             item["quote"]=quote
             if not quote["fresh"]:raise ValueError("quote: stale or future timestamp (%s seconds old)"%quote["age_seconds"])
             headlines=fetch_news(symbol,market,exchange,offline_dir)
-            news_items=[{"ticker":symbol,"title":n["title"],"url":n["url"],"time":datetime.fromisoformat(n["published_at"].replace("Z","+00:00")) if n["published_at"] else None} for n in headlines]
-            news_items=skills["news"].dedupe(news_items)
-            item["stages"].append({"skill":"trader-news","status":"PASS","headline_count":len(news_items),"headlines":headlines[:5]})
+            now_utc=clock.astimezone(timezone.utc)
+            converted=[]
+            for headline in headlines:
+                if not headline.get("published_at"):raise ValueError("news headline is missing a verifiable publication timestamp")
+                stamp=datetime.fromisoformat(headline["published_at"].replace("Z","+00:00"))
+                if stamp>now_utc.replace(tzinfo=None).replace(tzinfo=timezone.utc)+__import__("datetime").timedelta(minutes=10):
+                    raise ValueError("news feed returned a future-dated headline")
+                converted.append({"id":headline["url"],"ticker":symbol,"title":headline["title"],"url":headline["url"],"time":stamp})
+            news_items=skills["news"].dedupe(converted)
+            news_items=skills["news"].select(news_items,{},now_utc,hours=float(cfg.get("news_max_age_hours",48)),show_all=True)
+            item["stages"].append({"skill":"trader-news","status":"PASS","headline_count":len(news_items),"headlines":news_items[:5]})
             danger=("bankrupt","fraud","delist","trading halt","insolvency","default","recall","accounting probe")
-            blocked_news=[n for n in headlines if any(word in n["title"].lower() for word in danger)]
+            blocked_news=[n for n in news_items if any(word in n["title"].lower() for word in danger)]
             if blocked_news:raise ValueError("news catalyst gate blocked: "+blocked_news[0]["title"])
+
             intraday=fetch_chart(symbol,market,exchange,"5d","5m",offline_dir)
             entry_mod=skills["entry"]
             bars=[{"t":int(datetime.fromisoformat(r["timestamp"].replace("Z","+00:00")).timestamp()),"o":r["open"],"h":r["high"],"l":r["low"],"c":r["close"],"v":r["volume"] or 0} for r in intraday["rows"]]
