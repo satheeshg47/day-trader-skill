@@ -504,6 +504,8 @@ def cmd_show(a):
 
 
 def cmd_approve(a):
+    if os.environ.get("TRADER_MARKET", "US") == "IN":
+        raise TicketError("Indian live broker connectors are not implemented. Use trader/orchestrator.py for local paper execution only.")
     orders, cfg, risk, state, today, now = _load(a)
     order = _pick(orders, a.index)
     ready, label, rv = status_of(order, risk, state, today)
