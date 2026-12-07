@@ -53,7 +53,7 @@ def spec(market="US", exchange=None):
     if m=="IN":
         e=str(exchange or "NSE").upper()
         if e not in ("NSE","BSE"): raise ValueError("Indian exchange must be NSE or BSE")
-        return MarketSpec("IN",e,s.timezone,s.currency,"."+e,s.open_time,s.close_time,None)
+        return MarketSpec("IN",e,s.timezone,s.currency,".NS" if e=="NSE" else ".BO",s.open_time,s.close_time,None)
     e=str(exchange or "NYSE").upper()
     if e not in ("NYSE","NASDAQ"): raise ValueError("US exchange must be NYSE or NASDAQ")
     return MarketSpec("US",e,s.timezone,s.currency,"",s.open_time,s.close_time,s.default_tick)
@@ -124,7 +124,7 @@ def session_status(value,market="US",calendar_verified=None,exchange=None):
     opened=bool(sess and sess[0]<=dt.time().replace(tzinfo=None)<sess[1])
     return {"market":s.market,"exchange":s.exchange,"timezone":s.timezone,"currency":s.currency,
       "local_time":dt.isoformat(),"is_open":opened,"calendar_known":known,
-      "calendar_source":CALENDAR_SOURCES.get(s.exchange if s.market=="IN" else "US"),
+      "calendar_source":CALENDAR_SOURCES.get(s.exchange if s.market=="IN" else "US"),"reference_holiday_data_present":calendar_dates(market,exchange,d.year) is not None,
       "holiday":reason=="exchange holiday","reason":reason or ("regular session" if opened else "outside regular session"),
       "regular_open":sess[0].isoformat() if sess else None,"regular_close":sess[1].isoformat() if sess else None}
 def load_instrument_metadata(path,symbol,market="US",exchange=None,now=None,max_age_days=30):
