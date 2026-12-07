@@ -118,7 +118,9 @@ def run(market="US",exchange=None,symbols=None,config_path="trader/config.json",
         _bind_market(skills[name],market,exchange)
     ledger_path=Path(cfg.get("paper_ledger","trader/state/paper-ledger.json"))
     ledger=_json(ledger_path,{"mode":"paper","orders":[]})
-    if len([x for x in ledger["orders"] if x.get("status")=="SIMULATED_FILLED"])>=int(cfg.get("max_daily_orders",3)):
+    today_local=to_market(clock,market).date().isoformat()
+    today_fills=[x for x in ledger["orders"] if x.get("status")=="SIMULATED_FILLED" and str(x.get("trading_date") or x.get("created_at","")[:10])==today_local]
+    if len(today_fills)>=int(cfg.get("max_daily_orders",3)):
         raise ValueError("BLOCK: max_daily_orders reached in local paper ledger")
     results=[]
     for symbol in normalized:
