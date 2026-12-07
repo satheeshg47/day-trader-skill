@@ -1,11 +1,27 @@
 {
-  "market": "US",
-  "exchange": "NYSE",
-  "mode": "dry_run",
-  "account_value": 10000,
+  "market": "IN",
+  "exchange": "NSE",
+  "mode": "paper",
+  "symbols": [
+    "RELIANCE",
+    "TCS",
+    "INFY"
+  ],
+  "account_value": 100000,
   "risk_fraction": 0.005,
-  "max_notional_fraction": 0.25,
+  "max_notional_fraction": 0.2,
+  "max_quote_age_seconds": 300,
+  "metadata_max_age_days": 30,
+  "simulation_replays": 500,
+  "min_simulated_avg_r": 0,
+  "max_simulated_stop_probability": 0.7,
+  "stop_percent": 1,
+  "target_r": 2,
+  "max_daily_orders": 3,
+  "max_open_positions": 5,
+  "paper_slippage_bps": 5,
   "live_trading_enabled": false,
   "require_human_approval": true,
-  "sec_user_agent": "Your Name you@example.com"
+  "paper_ledger": "trader/state/paper-ledger.json",
+  "report_path": "trader/state/orchestrator-report.json"
 }
