@@ -1,31 +1,116 @@
-name: Paper trading pipeline
+name: Dual-market paper assistant
 on:
   workflow_dispatch:
+    inputs:
+      market:
+        description: Market
+        type: choice
+        options: [US, IN]
+        default: US
+        required: true
+      exchange:
+        description: Exchange
+        type: choice
+        options: [NYSE, NASDAQ, NSE, BSE]
+        default: NYSE
+        required: true
+      symbols:
+        description: Space-separated tickers (use .NS/.BO suffix for Indian symbols)
+        type: string
+        default: AAPL
+        required: true
+      execute_paper:
+        description: Record a paper fill after all gates pass
+        type: boolean
+        default: false
+        required: true
   schedule:
-    - cron: '*/15 * * * 1-5'
+    - cron: '45 3 * * 1-5'
+    - cron: '30 13 * * 1-5'
+    - cron: '30 14 * * 1-5'
 permissions:
   contents: read
 jobs:
-  dry-run:
+  paper:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - name: Prepare safe local configuration
+      - name: Select market for scheduled or manual run
+        id: market
+        shell: bash
+        env:
+          INPUT_MARKET: ${{ inputs.market }}
+          INPUT_EXCHANGE: ${{ inputs.exchange }}
+          INPUT_SYMBOLS: ${{ inputs.symbols }}
+          INPUT_EXECUTE: ${{ inputs.execute_paper }}
+          US_SYMBOLS: ${{ vars.TRADER_US_SYMBOLS }}
+          IN_SYMBOLS: ${{ vars.TRADER_IN_SYMBOLS }}
         run: |
-          mkdir -p trader
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
+            MARKET="$INPUT_MARKET"; EXCHANGE="$INPUT_EXCHANGE"; SYMBOLS="$INPUT_SYMBOLS"; EXECUTE="$INPUT_EXECUTE"
+          elif [ "${GITHUB_EVENT_SCHEDULE}" = "45 3 * * 1-5" ]; then
+            MARKET="IN"; EXCHANGE="NSE"; SYMBOLS="${IN_SYMBOLS:-RELIANCE.NS TCS.NS}"; EXECUTE="false"
+          else
+            MARKET="US"; EXCHANGE="NYSE"; SYMBOLS="${US_SYMBOLS:-AAPL MSFT}"; EXECUTE="false"
+          fi
+          echo "market=$MARKET" >> "$GITHUB_OUTPUT"
+          echo "exchange=$EXCHANGE" >> "$GITHUB_OUTPUT"
+          echo "symbols=$SYMBOLS" >> "$GITHUB_OUTPUT"
+          echo "execute=$EXECUTE" >> "$GITHUB_OUTPUT"
+      - name: Prepare paper configuration and instrument master
+        shell: bash
+        env:
+          MARKET: ${{ steps.market.outputs.market }}
+          EXCHANGE: ${{ steps.market.outputs.exchange }}
+          SYMBOLS: ${{ steps.market.outputs.symbols }}
+          CONFIG_JSON: ${{ secrets.TRADER_CONFIG_JSON }}
+          INSTRUMENTS_JSON: ${{ secrets.TRADER_INSTRUMENTS_JSON }}
+        run: |
           cp trader/config.example.json trader/config.json
-          cp trader/candidates.example.json trader/candidates.json
-          python -c "import json; p='trader/config.json'; c=json.load(open(p)); c.update(mode='dry_run',live_trading_enabled=False); json.dump(c,open(p,'w'),indent=2)"
-      - name: Run fail-closed paper pipeline
-        run: python trader/pipeline.py --data-dir trader
-      - name: Upload report
+          python - <<'PY'
+          import json, os
+          p="trader/config.json"
+          cfg=json.load(open(p))
+          cfg.update(market=os.environ["MARKET"], exchange=os.environ["EXCHANGE"],
+                     symbols=os.environ["SYMBOLS"].split(), mode="paper",
+                     live_trading_enabled=False, paper_broker="local")
+          supplied=os.environ.get("CONFIG_JSON","").strip()
+          if supplied:
+              extra=json.loads(supplied)
+              if extra.get("live_trading_enabled") is True:
+                  raise SystemExit("Live trading configuration is prohibited")
+              cfg.update(extra)
+              cfg["live_trading_enabled"]=False
+          json.dump(cfg,open(p,"w"),indent=2)
+          master=os.environ.get("INSTRUMENTS_JSON","").strip()
+          if master:
+              json.dump(json.loads(master),open("trader/instruments.json","w"),indent=2)
+          PY
+          if [ "$MARKET" = "IN" ] && [ ! -s trader/instruments.json ]; then
+            echo "Missing TRADER_INSTRUMENTS_JSON secret with current sourced NSE/BSE instrument metadata." >&2
+            exit 2
+          fi
+      - name: Run fail-closed orchestrator
+        shell: bash
+        env:
+          MARKET: ${{ steps.market.outputs.market }}
+          EXCHANGE: ${{ steps.market.outputs.exchange }}
+          SYMBOLS: ${{ steps.market.outputs.symbols }}
+          EXECUTE: ${{ steps.market.outputs.execute }}
+          APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
+          APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
+        run: |
+          ARGS=(--market "$MARKET" --exchange "$EXCHANGE" --symbols $SYMBOLS --config trader/config.json --metadata trader/instruments.json)
+          if [ "$EXECUTE" = "true" ]; then ARGS+=(--execute-paper); fi
+          python trader/orchestrator.py "${ARGS[@]}"
+      - name: Upload paper report
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: paper-pipeline-report
-          path: trader/pipeline-report.json
+          name: dual-market-paper-report
+          path: trader/state/
           if-no-files-found: ignore
