@@ -23,10 +23,10 @@ def normalize_symbol(symbol,market="US",exchange=None):
  if any(ch.isspace() for ch in symbol.strip()): raise ValueError("symbol must not contain whitespace")
  raw=symbol.strip().upper(); s=spec(market,exchange)
  if s.market=="IN":
-  raw=re.sub(r"\\.(NS|BO)$","",raw)
+  raw=re.sub(r"\.(NS|BO)$","",raw)
   if not re.fullmatch(r"[A-Z0-9&_-]{1,30}",raw): raise ValueError("invalid Indian equity symbol")
   return raw+s.suffix
- if not re.fullmatch(r"[A-Z][A-Z0-9.\\-]{0,9}",raw): raise ValueError("invalid US ticker")
+ if not re.fullmatch(r"[A-Z][A-Z0-9.-]{0,9}",raw): raise ValueError("invalid US ticker")
  return raw
 def localize(value,market="US"):
  z=ZoneInfo(spec(market).timezone)
