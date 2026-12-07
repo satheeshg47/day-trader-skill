@@ -1,0 +1,189 @@
+"""End-to-end fail-closed research and local paper-trading orchestrator.
+No live broker API is called. All fills are local simulations.
+"""
+import argparse, importlib.util, json, math, os, sys
+from datetime import datetime, timezone
+from pathlib import Path
+from trader.market import (normalize_symbol, spec, session_status, session_for, to_market,
+    load_instrument_metadata, position_size, round_to_tick)
+from trader.providers import fetch_chart, fetch_quote, fetch_news, ProviderError
+
+ROOT=Path(__file__).resolve().parent.parent
+def _load_skill(name,relative):
+    path=ROOT/relative
+    module_name="skill_"+name.replace("-","_")
+    if module_name in sys.modules: return sys.modules[module_name]
+    spec_=importlib.util.spec_from_file_location(module_name,str(path))
+    if spec_ is None or spec_.loader is None: raise RuntimeError("cannot load skill "+name)
+    mod=importlib.util.module_from_spec(spec_);sys.modules[module_name]=mod;spec_.loader.exec_module(mod)
+    return mod
+def _bind_market(mod,market,exchange):
+    sess,_=session_for(datetime.now().date(),market,exchange)
+    from trader.market import market_timezone
+    s=spec(market,exchange)
+    mod.to_eastern=lambda value: to_market(value,market)
+    if hasattr(mod,"ts_to_eastern"):
+        from datetime import timedelta
+        mod.ts_to_eastern=lambda stamp: to_market(datetime(1970,1,1)+timedelta(seconds=int(stamp)),market)
+    mod.session=lambda day: session_for(day,market,exchange)[0]
+    mod.trading_day=lambda day: (session_for(day,market,exchange)[0] is not None,session_for(day,market,exchange)[1])
+    if hasattr(mod,"OPEN"): mod.OPEN=s.open_time
+    if hasattr(mod,"CLOSE"): mod.CLOSE=s.close_time
+    if hasattr(mod,"OPEN_MIN"): mod.OPEN_MIN=s.open_time.hour*60+s.open_time.minute
+    if hasattr(mod,"CLOSE_MIN"): mod.CLOSE_MIN=s.close_time.hour*60+s.close_time.minute
+    if hasattr(mod,"SESSION_BARS"): mod.SESSION_BARS=int((s.close_time.hour*60+s.close_time.minute-s.open_time.hour*60-s.open_time.minute)/5)
+    return mod
+def _json(path,default):
+    try:return json.loads(Path(path).read_text(encoding="utf-8"))
+    except FileNotFoundError:return default
+    except (ValueError,OSError) as exc:raise ValueError("cannot read %s: %s"%(path,exc))
+def _write(path,doc):
+    p=Path(path);p.parent.mkdir(parents=True,exist_ok=True);tmp=p.with_suffix(p.suffix+".tmp")
+    tmp.write_text(json.dumps(doc,indent=2,default=str)+"\n",encoding="utf-8");tmp.replace(p)
+def _daily_rows(doc,market):
+    now=datetime.now(timezone.utc);local=to_market(now,market).date();rows=[]
+    for r in doc["rows"]:
+        stamp=datetime.fromisoformat(r["timestamp"].replace("Z","+00:00"))
+        day=to_market(stamp,market).date()
+        # Ignore today's daily bar until the exchange's regular session is over.
+        sess,_=session_for(day,market,doc.get("exchange"))
+        if day>=local or r.get("close") is None: continue
+        rows.append(r)
+    return rows
+def _intraday_pool(rows,entry,market):
+    pool=[[] for _ in range(78)]
+    valid=[r for r in rows if all(r.get(k) is not None for k in ("open","high","low","close"))]
+    if len(valid)<12: raise ValueError("at least 12 complete intraday bars are required for simulation")
+    for i,r in enumerate(valid):
+        base=float(r["open"])
+        if base<=0:continue
+        slot=min(77,max(1,i%78))
+        pool[slot].append((float(r["open"])/base,float(r["high"])/base,float(r["low"])/base,float(r["close"])/base))
+    fallback=[x for bucket in pool for x in bucket]
+    for i in range(1,78):
+        if not pool[i]:pool[i]=fallback
+    return pool
+def _paper_fill(ledger,order,quote,now,execute):
+    fp=order["fingerprint"]
+    if any(x.get("fingerprint")==fp for x in ledger.get("orders",[])):
+        return {"status":"DUPLICATE_BLOCK","reason":"identical order already exists in local paper ledger"}
+    record={"fingerprint":fp,"order":order,"quote":quote,"created_at":now.isoformat(),"mode":"paper","status":"PAPER_READY"}
+    if execute:
+        record["status"]="SIMULATED_FILLED"
+        record["fill_price"]=round(float(quote["price"])*(1+float(order.get("slippage_bps",0))/10000),8)
+        record["fill_note"]="Local simulated fill only; no broker or exchange received an order."
+    ledger.setdefault("orders",[]).append(record)
+    return record
+def run(market="US",exchange=None,symbols=None,config_path="trader/config.json",metadata_path="trader/instruments.json",
+        execute_paper=False,now=None,offline_dir=None):
+    market=str(market).upper();s=spec(market,exchange);exchange=s.exchange
+    clock=now or datetime.now(timezone.utc)
+    if clock.tzinfo is None:clock=clock.replace(tzinfo=timezone.utc)
+    cfg=_json(config_path,{"market":market,"exchange":exchange,"mode":"paper","account_value":10000 if market=="US" else 100000,
+       "risk_fraction":0.005,"max_notional_fraction":0.20,"max_quote_age_seconds":300,"max_daily_orders":3,
+       "max_open_positions":5,"max_simulated_stop_probability":0.70,"live_trading_enabled":False})
+    if cfg.get("mode","paper") not in ("paper","dry_run"):raise ValueError("only paper or dry_run mode is supported")
+    if cfg.get("live_trading_enabled") is True:raise ValueError("LIVE TRADING IS NOT IMPLEMENTED; live_trading_enabled must remain false")
+    if not symbols: symbols=cfg.get("symbols",[])
+    if not symbols: raise ValueError("pass --symbols or configure symbols in trader/config.json")
+    normalized=[]
+    for sym in symbols:
+        value=normalize_symbol(sym,market,exchange)
+        if value not in normalized:normalized.append(value)
+    cal=session_status(clock,market,exchange=exchange)
+    if not cal["calendar_known"]:raise ValueError("BLOCK: no verified %s holiday calendar for %s"%(exchange,to_market(clock,market).year))
+    if not cal["is_open"]:raise ValueError("BLOCK: %s market is not in its regular trading session (%s)"%(exchange,cal["reason"]))
+    skills={}
+    for name,path in [("scanner","trader-scanner/scan.py"),("news","trader-news/news.py"),("entry","trader-entry/entry.py"),
+      ("exit","trader-exit/exit.py"),("timemachine","trader-timemachine/timemachine.py"),("risk","trader-risk/check.py"),
+      ("budget","trader-budget/size.py"),("broker","trader-broker/ticket.py"),("alerts","trader-alerts/alerts.py"),
+      ("analyst","trader-analyst/facts.py"),("pelosi","trader-pelosi/ptr.py")]:
+        skills[name]=_load_skill(name,path)
+        _bind_market(skills[name],market,exchange)
+    ledger_path=Path(cfg.get("paper_ledger","trader/state/paper-ledger.json"))
+    ledger=_json(ledger_path,{"mode":"paper","orders":[]})
+    if len([x for x in ledger["orders"] if x.get("status")=="SIMULATED_FILLED"])>=int(cfg.get("max_daily_orders",3)):
+        raise ValueError("BLOCK: max_daily_orders reached in local paper ledger")
+    results=[]
+    for symbol in normalized:
+        item={"symbol":symbol,"market":market,"exchange":exchange,"stages":[]}
+        try:
+            daily=fetch_chart(symbol,market,exchange,"3mo","1d",offline_dir)
+            daily_rows=_daily_rows(daily,market)
+            closes=[float(r["close"]) for r in daily_rows if r.get("close") is not None]
+            if len(closes)<30:raise ValueError("scanner: fewer than 30 completed daily bars")
+            setups,indicators=skills["scanner"].find_setups(closes)
+            item["stages"].append({"skill":"trader-scanner","status":"PASS" if setups else "NO_SETUP","setups":setups,"indicators":indicators})
+            if not setups:results.append(item);continue
+            quote=fetch_quote(symbol,market,exchange,offline_dir,clock,int(cfg.get("max_quote_age_seconds",300)))
+            item["quote"]=quote
+            if not quote["fresh"]:raise ValueError("quote: stale or future timestamp (%s seconds old)"%quote["age_seconds"])
+            headlines=fetch_news(symbol,market,exchange,offline_dir)
+            news_items=[{"ticker":symbol,"title":n["title"],"url":n["url"],"time":datetime.fromisoformat(n["published_at"].replace("Z","+00:00")) if n["published_at"] else None} for n in headlines]
+            news_items=skills["news"].dedupe(news_items)
+            item["stages"].append({"skill":"trader-news","status":"PASS","headline_count":len(news_items),"headlines":headlines[:5]})
+            danger=("bankrupt","fraud","delist","trading halt","insolvency","default","recall","accounting probe")
+            blocked_news=[n for n in headlines if any(word in n["title"].lower() for word in danger)]
+            if blocked_news:raise ValueError("news catalyst gate blocked: "+blocked_news[0]["title"])
+            intraday=fetch_chart(symbol,market,exchange,"5d","5m",offline_dir)
+            entry_mod=skills["entry"]
+            bars=[{"t":int(datetime.fromisoformat(r["timestamp"].replace("Z","+00:00")).timestamp()),"o":r["open"],"h":r["high"],"l":r["low"],"c":r["close"],"v":r["volume"] or 0} for r in intraday["rows"]]
+            chart={"symbol":symbol,"bars":bars,"meta":{"dataGranularity":"5m"},"prev_close":intraday.get("previous_close"),"data_time":int(datetime.fromisoformat(intraday["as_of"].replace("Z","+00:00")).timestamp())}
+            level=max(float(r["high"]) for r in daily_rows[-20:])
+            entry_result=entry_mod.evaluate(chart,clock.replace(tzinfo=None) if clock.tzinfo else clock,setup="level",interval="5m",level=level,cfg={})
+            item["stages"].append({"skill":"trader-entry","status":entry_result.get("status"),"reason":entry_result.get("reason"),"trigger":entry_result.get("trigger")})
+            if entry_result.get("status")!="triggered":raise ValueError("entry gate: "+str(entry_result.get("reason") or entry_result.get("status")))
+            entry_price=float(entry_result["trigger"]["price"])
+            exit_result=skills["exit"].compute(entry_price,"pct",float(cfg.get("stop_percent",1.0)),"r",float(cfg.get("target_r",2.0)))
+            meta=None
+            if market=="IN":meta=load_instrument_metadata(metadata_path,symbol,market,exchange,clock,int(cfg.get("metadata_max_age_days",30)))
+            tick=float(meta["tick_size"]) if meta else 0.01
+            lot=int(meta["lot_size"]) if meta else 1
+            margin=float(meta["margin_rate"]) if meta else 1.0
+            stop=round_to_tick(float(exit_result["stop"]),market,tick,exchange)
+            target=round_to_tick(float(exit_result["target"]),market,tick,exchange)
+            entry_price=round_to_tick(entry_price,market,tick,exchange)
+            item["stages"].append({"skill":"trader-exit","status":"PASS","entry":entry_price,"stop":stop,"target":target,"reward_risk":float(exit_result["reward_risk"])})
+            pool=_intraday_pool(intraday["rows"],entry_price,market)
+            sim=skills["timemachine"].simulate(pool,entry_price,stop,target,0,10,replays=int(cfg.get("simulation_replays",500)),seed=19,window=2,side="buy")
+            sim_pass=sim["avg_R"]>float(cfg.get("min_simulated_avg_r",0)) and sim["p_stop"]<float(cfg.get("max_simulated_stop_probability",.70))
+            item["stages"].append({"skill":"trader-timemachine","status":"PASS" if sim_pass else "BLOCK","avg_R":sim["avg_R"],"p_stop":sim["p_stop"],"p_target":sim["p_target"]})
+            if not sim_pass:raise ValueError("simulation gate failed")
+            sizing=position_size(float(cfg["account_value"]),float(cfg.get("risk_fraction",.005)),entry_price,stop,market,lot,float(cfg.get("max_notional_fraction",.20)),tick,margin,exchange)
+            if sizing["status"]!="PASS":raise ValueError("budget gate: risk budget cannot fund one lot")
+            # Cross-check with the existing budget skill's exact integer-unit helper.
+            max_qty=skills["budget"].shares_for(sizing["risk_budget"],sizing["risk_per_share"])
+            sizing["budget_skill_max_qty"]=max_qty
+            item["stages"].append({"skill":"trader-budget","status":"PASS","sizing":sizing})
+            if sizing["quantity"]*sizing["risk_per_share"]>sizing["risk_budget"]+0.01:raise ValueError("risk gate: calculated loss exceeds risk budget")
+            if sizing["required_cash"]>float(cfg["account_value"])*float(cfg.get("max_notional_fraction",.20))+0.01:raise ValueError("risk gate: notional cap exceeded")
+            order={"symbol":symbol,"side":"buy","qty":sizing["quantity"],"entry":entry_price,"stop":stop,"target":target,"currency":s["currency"],"market":market,"exchange":exchange,"mode":"paper","slippage_bps":float(cfg.get("paper_slippage_bps",5))}
+            order["fingerprint"]=skills["broker"].fingerprint({"symbol":symbol,"side":"buy","qty":str(sizing["quantity"]),"type":"market","time_in_force":"day","limit_price":None,"stop_loss_stop_price":str(stop),"take_profit_limit_price":str(target)})
+            item["stages"].append({"skill":"trader-risk","status":"PASS","risk_budget":sizing["risk_budget"],"max_loss":sizing["planned_stop_loss"]})
+            alert_rules=[{"id":symbol+"-stop","symbol":symbol,"type":"below","price":stop},{"id":symbol+"-target","symbol":symbol,"type":"above","price":target}]
+            for rule in alert_rules:skills["alerts"].validate(rule)
+            item["stages"].append({"skill":"trader-alerts","status":"PASS","rules":alert_rules})
+            # Analyst and Pelosi are explicitly jurisdiction-specific research tools, not mandatory trade gates.
+            if market=="US":
+                item["stages"].append({"skill":"trader-analyst","status":"AVAILABLE","note":"SEC XBRL fundamentals remain a separate opt-in research step; SEC User-Agent required."})
+                item["stages"].append({"skill":"trader-pelosi","status":"AVAILABLE","note":"US House PTR disclosures are jurisdiction-specific and informational only."})
+            else:
+                item["stages"].append({"skill":"trader-analyst","status":"NOT_APPLICABLE","note":"SEC XBRL does not cover most Indian issuers; no Indian filing adapter is configured."})
+                item["stages"].append({"skill":"trader-pelosi","status":"NOT_APPLICABLE","note":"US House PTR data is not relevant to NSE/BSE issuers."})
+            item["paper_order"]=_paper_fill(ledger,order,quote,clock,bool(execute_paper and cfg.get("mode","paper")=="paper"))
+        except (ProviderError,ValueError,KeyError,TypeError,OverflowError,RuntimeError) as exc:
+            item["status"]="BLOCK";item["reason"]=str(exc)
+        else:item["status"]=item.get("paper_order",{}).get("status","PAPER_READY")
+        results.append(item)
+    report={"generated_at":clock.isoformat(),"market":market,"exchange":exchange,"mode":"paper" if execute_paper else "dry_run",
+      "live_orders_enabled":False,"calendar":cal,"results":results,
+      "summary":{"candidates":len(results),"paper_ready":sum(x.get("status") in ("PAPER_READY","SIMULATED_FILLED") for x in results),"blocked":sum(x.get("status")=="BLOCK" for x in results)},
+      "safety":"Local paper simulation only. No live broker API is called. Quotes are unofficial Yahoo Finance data and are not guaranteed real-time."}
+    if execute_paper:_write(ledger_path,ledger)
+    _write(cfg.get("report_path","trader/state/orchestrator-report.json"),report)
+    return report
+def main(argv=None):
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument("--market",choices=["US","IN"],default="US");p.add_argument("--exchange",choices=["NYSE","NASDAQ","NSE","BSE"]);p.add_argument("--symbols",nargs="+");p.add_argument("--config",default="trader/config.json");p.add_argument("--metadata",default="trader/instruments.json");p.add_argument("--execute-paper",action="store_true",help="record local simulated fills; never sends a broker order");p.add_argument("--offline-dir");a=p.parse_args(argv)
+    try:r=run(a.market,a.exchange,a.symbols,a.config,a.metadata,a.execute_paper,offline_dir=a.offline_dir);print(json.dumps(r,indent=2,default=str));return 0
+    except (ValueError,ProviderError) as exc:print(json.dumps({"status":"BLOCK","reason":str(exc)}));return 2
+if __name__=="__main__":raise SystemExit(main())
