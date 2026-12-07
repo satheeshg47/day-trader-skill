@@ -873,7 +873,10 @@ def main(argv=None):
     g.add_argument("--whole-shares", action="store_true", help="whole shares only (needs --prices)")
     g.add_argument("--cents", action="store_true", help="size to the cent instead of whole dollars")
     a = ap.parse_args(argv)
-    _configure_market(globals(), a.market, a.exchange)\n    if a.market == "IN":\n        print("budget: use trader/orchestrator.py for INR, instrument tick/lot/margin metadata; standalone budget CLI remains US-only", file=sys.stderr)\n        return 2
+    _configure_market(globals(), a.market, a.exchange)
+    if a.market == "IN":
+        print("budget: use trader/orchestrator.py for INR, instrument tick/lot/margin metadata; standalone budget CLI remains US-only", file=sys.stderr)
+        return 2
     try:
         cfg = load_config(a.config)
         if a.weights or a.targets:
