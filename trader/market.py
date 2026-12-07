@@ -34,7 +34,7 @@ def localize(value,market="US"):
 def session_status(value,market="US",calendar_verified=False):
  s=spec(market); dt=localize(value,market); d=dt.date(); known=(market.upper(),d.year) in HOLIDAYS; holiday=d.isoformat() in HOLIDAYS.get((market.upper(),d.year),set())
  opened=d.weekday()<5 and not holiday and s.open_time<=dt.time().replace(tzinfo=None)<s.close_time
-"calendar_known":bool(calendar_verified),"reference_holiday_data_present":known
+ return {"market":s.market,"exchange":s.exchange,"timezone":s.timezone,"currency":s.currency,"local_time":dt.isoformat(),"is_open":opened,"calendar_known":bool(calendar_verified),"reference_holiday_data_present":known,"holiday":holiday,"regular_open":s.open_time.isoformat(),"regular_close":s.close_time.isoformat()}
 def round_to_tick(price,market="US"):
  if not math.isfinite(price) or price<=0: raise ValueError("price must be finite and positive")
  tick=spec(market).tick; return round(round(price/tick)*tick,2)
