@@ -787,7 +787,7 @@ def main(argv=None):
     ap.add_argument("--no-write", action="store_true", help="do not record the verdicts")
     ap.add_argument("--json", action="store_true")
     a = ap.parse_args(argv)
-    _configure_market(globals(), a.market, a.exchange)
+    _configure_market(globals(), a.market, a.exchange)\n    if a.market == "IN":\n        print("risk: use trader/orchestrator.py for INR, instrument tick/lot/margin metadata; standalone risk CLI remains US-only", file=sys.stderr)\n        return 2
     try:
         now = parse_now(a.now)
         if a.today and not re.match(r"^\d{4}-\d{2}-\d{2}$", a.today):
