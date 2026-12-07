@@ -12,8 +12,8 @@ def evaluate(c,cfg,now):
  if market not in {"US","IN"}: return {"status":"BLOCK","reason":"unsupported market"}
  try:
   symbol=normalize_symbol(c.get("symbol",""),market,c.get("exchange")); entry=float(c["entry"]); stop=float(c["stop"])
-  sess=session_status(now,market)
-  if not sess["calendar_known"]: return {"status":"BLOCK","reason":"exchange holiday calendar unknown; refresh official calendar"}
+  sess=session_status(now,market,cfg.get("calendar_verified") is True)
+  if not sess["calendar_known"]: return {"status":"BLOCK","reason":"official exchange holiday calendar is not verified in config"}
   if not sess["is_open"]: return {"status":"BLOCK","reason":"market is closed"}
   if c.get("news_block",False): return {"status":"BLOCK","reason":"news/catalyst gate blocked"}
   if c.get("simulation_passed") is not True: return {"status":"BLOCK","reason":"simulation not explicitly passed"}
