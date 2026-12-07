@@ -104,6 +104,12 @@ NYSE_EARLY_CLOSE = {  # 1:00 p.m. ET, from https://www.nyse.com/markets/hours-ca
 EARLY_MIN = 13 * 60
 
 
+import sys as _sys
+from pathlib import Path as _Path
+_ROOT = str(_Path(__file__).resolve().parent.parent)
+if _ROOT not in _sys.path: _sys.path.insert(0, _ROOT)
+from trader.context import configure_market as _configure_market
+
 class TMError(Exception):
     pass
 
@@ -187,7 +193,7 @@ def clock24(minutes):
 
 def chart_url(sym, host="query2"):
     return "https://%s.finance.yahoo.com/v8/finance/chart/%s?range=60d&interval=5m" % (
-        host, urllib.parse.quote(sym.upper().replace(".", "-")))
+        host, urllib.parse.quote((sym.upper() if sym.upper().endswith((".NS", ".BO")) else sym.upper().replace(".", "-"))))
 
 
 def _sleep(seconds):
@@ -911,6 +917,8 @@ def cmd_chart(a):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Time Machine: replay a planned day trade (trader-timemachine).")
+    ap.add_argument("--market", choices=["US","IN"], default="US", help="market context; default US")
+    ap.add_argument("--exchange", choices=["NYSE","NASDAQ","NSE","BSE"], help="exchange for the selected market")
     sub = ap.add_subparsers(dest="cmd")
 
     def common(p):
@@ -942,6 +950,7 @@ def main(argv=None):
     p.add_argument("--from", dest="from_file", nargs="?", const="trader/timemachine.json", metavar="PATH",
                    help="draw a saved result instead of running again")
     a = ap.parse_args(argv)
+    _configure_market(globals(), a.market, a.exchange)
     if not a.cmd:
         ap.print_help()
         return 1
