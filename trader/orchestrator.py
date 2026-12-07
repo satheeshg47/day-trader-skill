@@ -33,6 +33,10 @@ def _bind_market(mod,market,exchange):
     if hasattr(mod,"OPEN_MIN"): mod.OPEN_MIN=s.open_time.hour*60+s.open_time.minute
     if hasattr(mod,"CLOSE_MIN"): mod.CLOSE_MIN=s.close_time.hour*60+s.close_time.minute
     if hasattr(mod,"SESSION_BARS"): mod.SESSION_BARS=int((s.close_time.hour*60+s.close_time.minute-s.open_time.hour*60-s.open_time.minute)/5)
+    if market=="IN" and hasattr(mod,"TICKER"): mod.TICKER=__import__("re").compile(r"^[A-Z0-9&_-]{1,30}\\.(NS|BO)$")
+    if market=="IN":
+        for money_name in ("money","_money"):
+            if hasattr(mod,money_name): setattr(mod,money_name,lambda amount:"₹"+format(float(amount),",.2f"))
     return mod
 def _json(path,default):
     try:return json.loads(Path(path).read_text(encoding="utf-8"))
@@ -177,10 +181,28 @@ def run(market="US",exchange=None,symbols=None,config_path="trader/config.json",
             if sizing["required_cash"]>float(cfg["account_value"])*float(cfg.get("max_notional_fraction",.20))+0.01:raise ValueError("risk gate: notional cap exceeded")
             order={"symbol":symbol,"side":"buy","qty":sizing["quantity"],"entry":entry_price,"stop":stop,"target":target,"currency":s["currency"],"market":market,"exchange":exchange,"mode":"paper","slippage_bps":float(cfg.get("paper_slippage_bps",5))}
             order["fingerprint"]=skills["broker"].fingerprint({"symbol":symbol,"side":"buy","qty":str(sizing["quantity"]),"type":"market","time_in_force":"day","limit_price":None,"stop_loss_stop_price":str(stop),"take_profit_limit_price":str(target)})
-            item["stages"].append({"skill":"trader-risk","status":"PASS","risk_budget":sizing["risk_budget"],"max_loss":sizing["planned_stop_loss"]})
+            risk_order={"symbol":symbol,"side":"buy","qty":str(sizing["quantity"]),"type":"market","time_in_force":"day",
+              "order_class":"bracket","stop_loss_stop_price":str(stop),"take_profit_limit_price":str(target),
+              "plan":{"entry":entry_price,"stop":stop,"target":target,"max_loss":sizing["planned_stop_loss"],"reward_risk":exit_result["reward_risk"]}}
+            risk_cfg={"paper":True,"blocked":[],"allow_options":False,"allow_margin":False,"allow_short":False,
+              "budget":float(cfg["account_value"]),"cash_buffer_pct":0,"max_position_pct":100,"max_order_usd":max(1,sizing["notional"]),
+              "min_order_usd":1,"max_loss_per_trade_usd":sizing["risk_budget"],"max_daily_loss_usd":sizing["risk_budget"],
+              "max_trades_per_day":int(cfg.get("max_daily_orders",3)),"max_orders_per_day":int(cfg.get("max_daily_orders",3)),
+              "min_reward_risk":1.0,"require_stop":True,"no_entries_before":"09:30" if market=="IN" else "09:45",
+              "no_entries_after":"15:15" if market=="IN" else "15:30","flat_by":"15:25" if market=="IN" else "15:55","pdt_guard":False}
+            price_stamp=datetime.fromisoformat(quote["as_of"].replace("Z","+00:00")).astimezone(timezone.utc).replace(tzinfo=None)
+            risk_result=skills["risk"].check([risk_order],risk_cfg,{"cash":float(cfg["account_value"]),"positions":[]},
+              {symbol:float(quote["price"])},{"orders":[]},today_local,clock.astimezone(timezone.utc).replace(tzinfo=None),{symbol:price_stamp})
+            verdict=risk_result["results"][0]
+            item["stages"].append({"skill":"trader-risk","status":verdict["verdict"],"reasons":verdict.get("reasons",[]),"warnings":risk_result.get("warnings",[])})
+            if verdict["verdict"]!="PASS": raise ValueError("trader-risk blocked: "+"; ".join(verdict.get("reasons",[])))
             alert_rules=[{"id":symbol+"-stop","symbol":symbol,"type":"below","price":stop},{"id":symbol+"-target","symbol":symbol,"type":"above","price":target}]
             for rule in alert_rules:skills["alerts"].validate(rule)
-            item["stages"].append({"skill":"trader-alerts","status":"PASS","rules":alert_rules})
+            local_status={"date":today_local,"open":cal["is_open"],"now_new_york":cal["local_time"],"early_close":None,
+              "opens":cal["regular_open"],"closes":cal["regular_close"]}
+            alert_rings,alert_state=skills["alerts"].evaluate(alert_rules,{symbol:{"price":float(quote["price"]),"prev_close":daily.get("previous_close")}},
+              local_status,{},clock.astimezone(timezone.utc).replace(tzinfo=None))
+            item["stages"].append({"skill":"trader-alerts","status":"PASS","rules":alert_rules,"triggered":alert_rings})
             # Analyst and Pelosi are explicitly jurisdiction-specific research tools, not mandatory trade gates.
             if market=="US":
                 item["stages"].append({"skill":"trader-analyst","status":"AVAILABLE","note":"SEC XBRL fundamentals remain a separate opt-in research step; SEC User-Agent required."})
