@@ -135,6 +135,12 @@ SETUPS = [
 LABEL = dict(SETUPS)
 
 
+import sys as _sys
+from pathlib import Path as _Path
+_ROOT = str(_Path(__file__).resolve().parent.parent)
+if _ROOT not in _sys.path: _sys.path.insert(0, _ROOT)
+from trader.context import configure_market as _configure_market
+
 class ScanError(Exception):
     pass
 
@@ -268,7 +274,7 @@ def yahoo_get(path):
 
 
 def to_yahoo(sym):
-    return sym.upper().replace(".", "-")
+    return sym.upper() if sym.upper().endswith((".NS", ".BO")) else (sym.upper() if sym.upper().endswith((".NS", ".BO")) else sym.upper().replace(".", "-"))
 
 
 def spark_path(symbols, rng, interval):
@@ -1029,6 +1035,8 @@ def _p(x):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Chart Scanner (trader-scanner): daily setups and opening-range breakouts.")
+    ap.add_argument("--market", choices=["US","IN"], default="US", help="market context; default US")
+    ap.add_argument("--exchange", choices=["NYSE","NASDAQ","NSE","BSE"], help="exchange for the selected market")
     sub = ap.add_subparsers(dest="cmd")
 
     p = sub.add_parser("universe", help="download Nasdaq Trader's lists -> trader/universe.txt")
@@ -1066,6 +1074,7 @@ def main(argv=None):
     p.add_argument("--until", help="no new entries after HH:MM (default: config no_entries_after, 15:30)")
     p.add_argument("--config", default="trader/config.json")
     a = ap.parse_args(argv)
+    _configure_market(globals(), a.market, a.exchange)
     if not a.cmd:
         ap.print_help()
         return 1
