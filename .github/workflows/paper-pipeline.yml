@@ -63,6 +63,7 @@ jobs:
           echo "symbols=$SYMBOLS" >> "$GITHUB_OUTPUT"
           echo "execute=$EXECUTE" >> "$GITHUB_OUTPUT"
       - name: Prepare paper configuration and instrument master
+        id: prepare
         shell: bash
         env:
           MARKET: ${{ steps.market.outputs.market }}
@@ -92,11 +93,25 @@ jobs:
           if master:
               json.dump(json.loads(master),open("trader/instruments.json","w"),indent=2)
           PY
+          mkdir -p trader/state
           if [ "$MARKET" = "IN" ] && [ ! -s trader/instruments.json ]; then
-            echo "Missing TRADER_INSTRUMENTS_JSON secret with current sourced NSE/BSE instrument metadata." >&2
-            exit 2
+            python - <<'PY'
+          import json, os
+          json.dump({
+              "market": os.environ["MARKET"],
+              "exchange": os.environ["EXCHANGE"],
+              "status": "skipped",
+              "reason": "TRADER_INSTRUMENTS_JSON secret is not configured; no sourced NSE/BSE instrument metadata was supplied.",
+              "paper_execution": False
+          }, open("trader/state/market-readiness.json", "w"), indent=2)
+          PY
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::India paper run skipped: add a current, sourced NSE/BSE instrument master as the TRADER_INSTRUMENTS_JSON Actions secret. No trades were evaluated or recorded."
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
           fi
       - name: Run fail-closed orchestrator
+        if: steps.prepare.outputs.ready == 'true'
         shell: bash
         env:
           MARKET: ${{ steps.market.outputs.market }}
