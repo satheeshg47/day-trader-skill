@@ -49,10 +49,11 @@ jobs:
           INPUT_EXECUTE: ${{ inputs.execute_paper }}
           US_SYMBOLS: ${{ vars.TRADER_US_SYMBOLS }}
           IN_SYMBOLS: ${{ vars.TRADER_IN_SYMBOLS }}
+          SCHEDULE: ${{ github.event.schedule }}
         run: |
           if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
             MARKET="$INPUT_MARKET"; EXCHANGE="$INPUT_EXCHANGE"; SYMBOLS="$INPUT_SYMBOLS"; EXECUTE="$INPUT_EXECUTE"
-          elif [ "${GITHUB_EVENT_SCHEDULE}" = "45 3 * * 1-5" ]; then
+          elif [ "$SCHEDULE" = "45 3 * * 1-5" ]; then
             MARKET="IN"; EXCHANGE="NSE"; SYMBOLS="${IN_SYMBOLS:-RELIANCE.NS TCS.NS}"; EXECUTE="false"
           else
             MARKET="US"; EXCHANGE="NYSE"; SYMBOLS="${US_SYMBOLS:-AAPL MSFT}"; EXECUTE="false"
@@ -84,6 +85,7 @@ jobs:
               if extra.get("live_trading_enabled") is True:
                   raise SystemExit("Live trading configuration is prohibited")
               cfg.update(extra)
+              cfg.update(market=os.environ["MARKET"], exchange=os.environ["EXCHANGE"], symbols=os.environ["SYMBOLS"].split(), mode="paper")
               cfg["live_trading_enabled"]=False
           json.dump(cfg,open(p,"w"),indent=2)
           master=os.environ.get("INSTRUMENTS_JSON","").strip()
