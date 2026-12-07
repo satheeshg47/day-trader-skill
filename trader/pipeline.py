@@ -28,7 +28,7 @@ def run(root,now):
  candidates=load_json(root/"candidates.json",{"candidates":[]}).get("candidates",[])
  results=[evaluate(c,cfg,now) for c in candidates]
  report={"generated_at":now.isoformat(),"mode":cfg.get("mode","dry_run"),"results":results,"summary":{"seen":len(results),"paper_ready":sum(x["status"]=="PAPER_READY" for x in results),"blocked":sum(x["status"]=="BLOCK" for x in results)},"notice":"No live broker integration. No order was transmitted."}
- (root/"pipeline-report.json").write_text(json.dumps(report,indent=2)+"\\n",encoding="utf-8"); return report
+ (root/"pipeline-report.json").write_text(json.dumps(report,indent=2)+"\n",encoding="utf-8"); return report
 def main():
  p=argparse.ArgumentParser(); p.add_argument("--data-dir",default="trader"); p.add_argument("--now"); a=p.parse_args()
  now=datetime.fromisoformat(a.now) if a.now else datetime.now().astimezone(); r=run(Path(a.data_dir),now); print(json.dumps(r,indent=2)); return 0
