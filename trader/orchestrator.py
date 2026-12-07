@@ -33,7 +33,7 @@ def _bind_market(mod,market,exchange):
     if hasattr(mod,"OPEN_MIN"): mod.OPEN_MIN=s.open_time.hour*60+s.open_time.minute
     if hasattr(mod,"CLOSE_MIN"): mod.CLOSE_MIN=s.close_time.hour*60+s.close_time.minute
     if hasattr(mod,"SESSION_BARS"): mod.SESSION_BARS=int((s.close_time.hour*60+s.close_time.minute-s.open_time.hour*60-s.open_time.minute)/5)
-    if market=="IN" and hasattr(mod,"TICKER"): mod.TICKER=__import__("re").compile(r"^[A-Z0-9&_-]{1,30}\\.(NS|BO)$")
+    if market=="IN" and hasattr(mod,"TICKER"): mod.TICKER=__import__("re").compile(r"^[A-Z0-9&_-]{1,30}\.(NS|BO)$")
     if market=="IN":
         for money_name in ("money","_money"):
             if hasattr(mod,money_name): setattr(mod,money_name,lambda amount:"₹"+format(float(amount),",.2f"))
@@ -58,18 +58,25 @@ def _daily_rows(doc,market,now=None):
             if sess and local.time()<sess[1]:continue
         rows.append(r)
     return rows
-def _intraday_pool(rows,entry,market):
+def _intraday_pool(rows,entry,market,exchange):
     pool=[[] for _ in range(78)]
     valid=[r for r in rows if all(r.get(k) is not None for k in ("open","high","low","close"))]
     if len(valid)<12: raise ValueError("at least 12 complete intraday bars are required for simulation")
-    for i,r in enumerate(valid):
+    session_open=spec(market,exchange).open_time
+    for r in valid:
+        stamp=datetime.fromisoformat(r["timestamp"].replace("Z","+00:00"))
+        local=to_market(stamp,market)
+        sess,_=session_for(local.date(),market,exchange)
+        if not sess: continue
+        minute=(local.hour*60+local.minute)-(session_open.hour*60+session_open.minute)
+        slot=minute//5
         base=float(r["open"])
-        if base<=0:continue
-        slot=min(77,max(1,i%78))
-        pool[slot].append((float(r["open"])/base,float(r["high"])/base,float(r["low"])/base,float(r["close"])/base))
+        if 1<=slot<min(78,int((spec(market,exchange).close_time.hour*60+spec(market,exchange).close_time.minute-session_open.hour*60-session_open.minute)/5)) and base>0:
+            pool[slot].append((float(r["open"])/base,float(r["high"])/base,float(r["low"])/base,float(r["close"])/base))
     fallback=[x for bucket in pool for x in bucket]
+    if not fallback: raise ValueError("no complete regular-session bars for time-machine replay")
     for i in range(1,78):
-        if not pool[i]:pool[i]=fallback
+        if not pool[i]: pool[i]=fallback
     return pool
 def _paper_fill(ledger,order,quote,now,execute,starting_cash=0,max_positions=5,trading_date=None):
     fp=order["fingerprint"]
@@ -164,7 +171,7 @@ def run(market="US",exchange=None,symbols=None,config_path="trader/config.json",
             bars=[{"t":int(datetime.fromisoformat(r["timestamp"].replace("Z","+00:00")).timestamp()),"o":r["open"],"h":r["high"],"l":r["low"],"c":r["close"],"v":r["volume"] or 0} for r in intraday["rows"]]
             chart={"symbol":symbol,"bars":bars,"meta":{"dataGranularity":"5m"},"prev_close":intraday.get("previous_close"),"data_time":int(datetime.fromisoformat(intraday["as_of"].replace("Z","+00:00")).timestamp())}
             level=max(float(r["high"]) for r in daily_rows[-20:])
-            entry_result=entry_mod.evaluate(chart,clock.replace(tzinfo=None) if clock.tzinfo else clock,setup="level",interval="5m",level=level,cfg={})
+            entry_result=entry_mod.evaluate(chart,clock.astimezone(timezone.utc).replace(tzinfo=None),setup="level",interval="5m",level=level,cfg={})
             item["stages"].append({"skill":"trader-entry","status":entry_result.get("status"),"reason":entry_result.get("reason"),"trigger":entry_result.get("trigger")})
             if entry_result.get("status")!="triggered":raise ValueError("entry gate: "+str(entry_result.get("reason") or entry_result.get("status")))
             entry_price=float(entry_result["trigger"]["price"])
@@ -178,7 +185,7 @@ def run(market="US",exchange=None,symbols=None,config_path="trader/config.json",
             target=ceil_to_tick(float(exit_result["target"]),market,tick,exchange)
             entry_price=ceil_to_tick(entry_price,market,tick,exchange)
             item["stages"].append({"skill":"trader-exit","status":"PASS","entry":entry_price,"stop":stop,"target":target,"reward_risk":float(exit_result["reward_risk"])})
-            pool=_intraday_pool(intraday["rows"],entry_price,market)
+            pool=_intraday_pool(intraday["rows"],entry_price,market,exchange)
             sim=skills["timemachine"].simulate(pool,entry_price,stop,target,0,10,replays=int(cfg.get("simulation_replays",500)),seed=19,window=2,side="buy")
             sim_pass=sim["avg_R"]>float(cfg.get("min_simulated_avg_r",0)) and sim["p_stop"]<float(cfg.get("max_simulated_stop_probability",.70))
             item["stages"].append({"skill":"trader-timemachine","status":"PASS" if sim_pass else "BLOCK","avg_R":sim["avg_R"],"p_stop":sim["p_stop"],"p_target":sim["p_target"]})
@@ -244,13 +251,16 @@ def run(market="US",exchange=None,symbols=None,config_path="trader/config.json",
                 item["stages"].append({"skill":"trader-analyst","status":"NOT_APPLICABLE","note":"SEC XBRL is US-only; Indian issuer filings require a separate NSE/BSE adapter"})
                 item["stages"].append({"skill":"trader-pelosi","status":"NOT_APPLICABLE","note":"US House PTR disclosures do not apply to NSE/BSE issuers"})
             broker_kind=str(cfg.get("paper_broker","local")).lower()
-            if broker_kind=="alpaca" and market=="US" and execute_paper:
-                from trader.paper_broker import submit_alpaca_paper
-                item["paper_order"]=submit_alpaca_paper(order)
-            elif broker_kind!="local":
-                raise ValueError("unsupported paper broker for this market; India supports local paper ledger only, US supports local or Alpaca paper")
-            else:
+            if broker_kind=="alpaca":
+                if market!="US": raise ValueError("Alpaca paper adapter is US-only; Indian market uses local paper ledger")
+                if execute_paper:
+                    from trader.paper_broker import submit_alpaca_paper
+                    item["paper_order"]=submit_alpaca_paper(order)
+                else:item["paper_order"]={"status":"PAPER_READY","note":"Alpaca paper submission requires explicit --execute-paper"}
+            elif broker_kind=="local":
                 item["paper_order"]=_paper_fill(ledger,order,quote,clock,bool(execute_paper and cfg.get("mode","paper")=="paper"),float(cfg["account_value"]),int(cfg.get("max_open_positions",5)),today_local)
+            else:
+                raise ValueError("unsupported paper broker; use local or US Alpaca paper")
         except (ProviderError,ValueError,KeyError,TypeError,OverflowError,RuntimeError) as exc:
             item["status"]="BLOCK";item["reason"]=str(exc)
         else:item["status"]=item.get("paper_order",{}).get("status","PAPER_READY")
