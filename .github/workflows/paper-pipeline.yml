@@ -1,0 +1,31 @@
+name: Paper trading pipeline
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '*/15 * * * 1-5'
+permissions:
+  contents: read
+jobs:
+  dry-run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Prepare safe local configuration
+        run: |
+          mkdir -p trader
+          cp trader/config.example.json trader/config.json
+          cp trader/candidates.example.json trader/candidates.json
+          python -c "import json; p='trader/config.json'; c=json.load(open(p)); c.update(mode='dry_run',live_trading_enabled=False); json.dump(c,open(p,'w'),indent=2)"
+      - name: Run fail-closed paper pipeline
+        run: python trader/pipeline.py --data-dir trader
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: paper-pipeline-report
+          path: trader/pipeline-report.json
+          if-no-files-found: ignore
