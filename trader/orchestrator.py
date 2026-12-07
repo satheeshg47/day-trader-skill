@@ -45,14 +45,17 @@ def _json(path,default):
 def _write(path,doc):
     p=Path(path);p.parent.mkdir(parents=True,exist_ok=True);tmp=p.with_suffix(p.suffix+".tmp")
     tmp.write_text(json.dumps(doc,indent=2,default=str)+"\n",encoding="utf-8");tmp.replace(p)
-def _daily_rows(doc,market):
-    now=datetime.now(timezone.utc);local=to_market(now,market).date();rows=[]
+def _daily_rows(doc,market,now=None):
+    clock=now or datetime.now(timezone.utc)
+    if clock.tzinfo is None:clock=clock.replace(tzinfo=timezone.utc)
+    local=to_market(clock,market);rows=[]
     for r in doc["rows"]:
         stamp=datetime.fromisoformat(r["timestamp"].replace("Z","+00:00"))
         day=to_market(stamp,market).date()
-        # Ignore today's daily bar until the exchange's regular session is over.
-        sess,_=session_for(day,market,doc.get("exchange"))
-        if day>=local or r.get("close") is None: continue
+        if day>local.date() or r.get("close") is None:continue
+        if day==local.date():
+            sess,_=session_for(day,market,doc.get("exchange"))
+            if sess and local.time()<sess[1]:continue
         rows.append(r)
     return rows
 def _intraday_pool(rows,entry,market):
@@ -131,7 +134,7 @@ def run(market="US",exchange=None,symbols=None,config_path="trader/config.json",
         item={"symbol":symbol,"market":market,"exchange":exchange,"stages":[]}
         try:
             daily=fetch_chart(symbol,market,exchange,"3mo","1d",offline_dir)
-            daily_rows=_daily_rows(daily,market)
+            daily_rows=_daily_rows(daily,market,clock)
             closes=[float(r["close"]) for r in daily_rows if r.get("close") is not None]
             if len(closes)<30:raise ValueError("scanner: fewer than 30 completed daily bars")
             setups,indicators=skills["scanner"].find_setups(closes)
