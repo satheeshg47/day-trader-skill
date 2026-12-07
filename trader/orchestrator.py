@@ -7,7 +7,7 @@ from pathlib import Path
 ROOT=Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path: sys.path.insert(0,str(ROOT))
 from trader.market import (normalize_symbol, spec, session_status, session_for, to_market, market_to_utc,
-    load_instrument_metadata, position_size, round_to_tick)
+    load_instrument_metadata, position_size, round_to_tick, floor_to_tick, ceil_to_tick)
 from trader.providers import fetch_chart, fetch_quote, fetch_news, ProviderError
 def _load_skill(name,relative):
     path=ROOT/relative
