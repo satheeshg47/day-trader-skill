@@ -214,3 +214,10 @@ tests/              unittest suite + offline fixtures
 ```
 
 MIT. Made by [Jake Schincariol](https://opusjake.ai).
+
+
+## US + Indian markets and ChatGPT
+
+This fork adds dual-market primitives and a fail-closed paper pipeline. See [ChatGPT instructions](CHATGPT_INSTRUCTIONS.md), [ChatGPT setup guide](docs/CHATGPT.md), and [audit / verification record](docs/AUDIT.md). The shared helpers are in `trader/market.py`; run `python trader/market.py --help` for symbol, session and sizing commands. The dry-run orchestrator is `python trader/pipeline.py --data-dir trader`. Configure `trader/config.json` and `trader/candidates.json` from the example files first.
+
+The scheduled workflow is a fail-closed candidate/risk gate and dry-run report generator, not yet a fully connected scanner-to-broker pipeline. It does not invoke all eleven skills or connect an Indian data provider/broker. It is paper/dry-run only and never submits a live order. The original skill scripts retain their Python 3.8+ baseline; the new timezone helper uses Python 3.9+ (`zoneinfo`). Exchange calendars and instrument-specific tick/lot/margin/tax metadata must be maintained from official current sources; the bundled holiday dates are illustrative and not a complete live trading calendar.

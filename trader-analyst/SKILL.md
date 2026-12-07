@@ -121,3 +121,10 @@ so the summary read that 10-Q directly.
 Education and tooling, not financial advice. This skill only reads filings.
 Nothing places an order except `/trader-broker`, after `/trader-risk` passes
 and the user types an explicit yes for that order.
+
+
+## Dual-market compatibility (US + India)
+
+This skill's original US workflow remains the default for backward compatibility. For Indian equities, require an explicit `market: IN` and `exchange: NSE|BSE`; normalize symbols with `trader/market.py` (NSE `.NS`, BSE `.BO`), use Asia/Kolkata and INR, and do not reuse NYSE session times or US regulatory assumptions. Use the shared market/session/sizing helpers before calculating or gating an Indian trade. Exchange holiday calendars, instrument tick sizes, lot sizes, margin, circuit limits, settlement and taxes must be refreshed from authoritative current sources; if required metadata is missing or stale, block the trade. `trader-analyst` (SEC XBRL) and `trader-pelosi` (US House PTRs) remain US-jurisdiction tools unless a separate India-specific source adapter is implemented.
+
+For ChatGPT, this markdown is portable instruction text only. Use `CHATGPT_INSTRUCTIONS.md` and `docs/CHATGPT.md`; Claude slash commands, MCP connector names and `${CLAUDE_SKILL_DIR}` are not native ChatGPT tools. Run scripts only through a configured Python runtime or explicitly defined Action. The default automation is dry-run/paper and does not submit live broker orders.

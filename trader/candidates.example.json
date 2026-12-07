@@ -1,0 +1,24 @@
+{
+  "candidates": [
+    {
+      "symbol": "AAPL",
+      "market": "US",
+      "entry": 200,
+      "stop": 197,
+      "simulation_passed": false,
+      "quote_stale": true,
+      "news_block": false
+    },
+    {
+      "symbol": "RELIANCE",
+      "market": "IN",
+      "exchange": "NSE",
+      "entry": 1250,
+      "stop": 1235,
+      "lot_size": 1,
+      "simulation_passed": false,
+      "quote_stale": true,
+      "news_block": false
+    }
+  ]
+}
