@@ -203,13 +203,34 @@ def run(market="US",exchange=None,symbols=None,config_path="trader/config.json",
             alert_rings,alert_state=skills["alerts"].evaluate(alert_rules,{symbol:{"price":float(quote["price"]),"prev_close":daily.get("previous_close")}},
               local_status,{},clock.astimezone(timezone.utc).replace(tzinfo=None))
             item["stages"].append({"skill":"trader-alerts","status":"PASS","rules":alert_rules,"triggered":alert_rings})
-            # Analyst and Pelosi are explicitly jurisdiction-specific research tools, not mandatory trade gates.
-            if market=="US":
-                item["stages"].append({"skill":"trader-analyst","status":"AVAILABLE","note":"SEC XBRL fundamentals remain a separate opt-in research step; SEC User-Agent required."})
-                item["stages"].append({"skill":"trader-pelosi","status":"AVAILABLE","note":"US House PTR disclosures are jurisdiction-specific and informational only."})
+            # Jurisdiction-specific research modules are optional and never substitute for risk gates.
+            if market=="US" and cfg.get("enable_us_research",False):
+                ua=skills["analyst"].user_agent(config=config_path)
+                if ua:
+                    try:
+                        fetcher=skills["analyst"].Fetcher(ua)
+                        ciks=skills["analyst"].ticker_ciks(fetcher)
+                        cik,name=ciks.get(symbol,(None,None))
+                        if cik:
+                            facts=fetcher.json(skills["analyst"].FACTS_URL%cik,"companyfacts-"+cik)
+                            analysis=skills["analyst"].analyse(facts,quarters=4,name=name)
+                            item["stages"].append({"skill":"trader-analyst","status":"PASS","latest_period":(analysis.get("quarters") or [{}])[0].get("end")})
+                        else:item["stages"].append({"skill":"trader-analyst","status":"NO_CIK","note":"No SEC XBRL issuer match"})
+                    except Exception as research_error:item["stages"].append({"skill":"trader-analyst","status":"ERROR","error":str(research_error)})
+                else:item["stages"].append({"skill":"trader-analyst","status":"SKIPPED","note":"Set sec_user_agent in config to enable SEC requests"})
+                if cfg.get("enable_house_ptr_research",False):
+                    try:
+                        filings=skills["pelosi"].load_index(to_market(clock,market).year)
+                        matched=[r for r in skills["pelosi"].select(filings,kind="P") if str(r.get("ticker") or "").upper()==symbol]
+                        item["stages"].append({"skill":"trader-pelosi","status":"PASS","matching_disclosures":matched[:10]})
+                    except Exception as research_error:item["stages"].append({"skill":"trader-pelosi","status":"ERROR","error":str(research_error)})
+                else:item["stages"].append({"skill":"trader-pelosi","status":"SKIPPED","note":"Enable enable_house_ptr_research for optional US House PTR scan"})
+            elif market=="US":
+                item["stages"].append({"skill":"trader-analyst","status":"SKIPPED","note":"Optional SEC XBRL analysis is off by default"})
+                item["stages"].append({"skill":"trader-pelosi","status":"SKIPPED","note":"Optional US House PTR scan is off by default"})
             else:
-                item["stages"].append({"skill":"trader-analyst","status":"NOT_APPLICABLE","note":"SEC XBRL does not cover most Indian issuers; no Indian filing adapter is configured."})
-                item["stages"].append({"skill":"trader-pelosi","status":"NOT_APPLICABLE","note":"US House PTR data is not relevant to NSE/BSE issuers."})
+                item["stages"].append({"skill":"trader-analyst","status":"NOT_APPLICABLE","note":"SEC XBRL is US-only; Indian issuer filings require a separate NSE/BSE adapter"})
+                item["stages"].append({"skill":"trader-pelosi","status":"NOT_APPLICABLE","note":"US House PTR disclosures do not apply to NSE/BSE issuers"})
             item["paper_order"]=_paper_fill(ledger,order,quote,clock,bool(execute_paper and cfg.get("mode","paper")=="paper"),float(cfg["account_value"]),int(cfg.get("max_open_positions",5)),today_local)
         except (ProviderError,ValueError,KeyError,TypeError,OverflowError,RuntimeError) as exc:
             item["status"]="BLOCK";item["reason"]=str(exc)
