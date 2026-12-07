@@ -1,0 +1,99 @@
+openapi: 3.1.0
+info:
+  title: Day Trader Paper Assistant
+  version: 1.0.0
+  description: Paper-only trading research API. It has no live order endpoint.
+servers:
+  - url: https://YOUR-HTTPS-HOST
+security:
+  - BearerAuth: []
+paths:
+  /health:
+    get:
+      operationId: health
+      security: []
+      summary: Check paper API availability
+      responses:
+        "200":
+          description: Healthy paper-only service
+  /v1/paper/run:
+    post:
+      operationId: runPaperPipeline
+      summary: Run the dual-market scan, research, entry, exit, simulation and risk pipeline
+      description: Defaults to dry-run. Set confirm_paper true only after the user explicitly confirms a local/US paper fill. Live orders are not supported.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [market, symbols]
+              properties:
+                market:
+                  type: string
+                  enum: [US, IN]
+                exchange:
+                  type: string
+                  enum: [NYSE, NASDAQ, NSE, BSE]
+                symbols:
+                  type: array
+                  minItems: 1
+                  maxItems: 50
+                  items:
+                    type: string
+                confirm_paper:
+                  type: boolean
+                  default: false
+      responses:
+        "200":
+          description: Paper pipeline report
+        "400":
+          description: Invalid input or safety gate blocked
+        "502":
+          description: Provider or runtime error
+  /v1/report:
+    get:
+      operationId: getPaperReport
+      summary: Retrieve the latest paper pipeline report
+      responses:
+        "200":
+          description: Latest report
+        "404":
+          description: No report is available
+  /v1/instruments/validate:
+    post:
+      operationId: validateInstrumentMetadata
+      summary: Validate fresh exchange/broker instrument metadata for Indian tickers
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [market, exchange, symbols]
+              properties:
+                market:
+                  type: string
+                  enum: [IN]
+                exchange:
+                  type: string
+                  enum: [NSE, BSE]
+                symbols:
+                  type: array
+                  minItems: 1
+                  maxItems: 50
+                  items:
+                    type: string
+      responses:
+        "200":
+          description: Validated metadata
+        "400":
+          description: Missing, stale or invalid metadata
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: opaque
