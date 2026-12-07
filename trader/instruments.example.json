@@ -1,0 +1,4 @@
+{
+  "instruments": [],
+  "note": "Add broker/exchange-sourced instrument rows with symbol, exchange, currency, as_of, tick_size, lot_size and margin_rate. Do not use placeholder or guessed metadata. Example only: {\"symbol\":\"RELIANCE.NS\",\"exchange\":\"NSE\",\"currency\":\"INR\",\"as_of\":\"2026-12-07T09:00:00Z\",\"tick_size\":0.05,\"lot_size\":1,\"margin_rate\":1.0} - verify all values from the current official instrument master and broker before use."
+}
