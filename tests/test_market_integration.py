@@ -27,7 +27,7 @@ class MarketIntegration(unittest.TestCase):
  def test_fresh_instrument_metadata(self):
   with tempfile.TemporaryDirectory() as d:
    p=os.path.join(d,"meta.json")
-   with open(p,"w") as f:json.dump({"instruments":[{"symbol":"RELIANCE.NS","exchange":"NSE","currency":"INR","as_of":"2026-12-07T08:00:00Z","tick_size":.05,"lot_size":1,"margin_rate":1.0}]},f)
+   with open(p,"w") as f:json.dump({"instruments":[{"symbol":"RELIANCE.NS","exchange":"NSE","currency":"INR","as_of":"2026-12-07T08:00:00Z","tick_size":.05,"lot_size":1,"margin_rate":1.0,"source":"https://example.com/instrument-master.csv"}]},f)
    self.assertEqual(load_instrument_metadata(p,"RELIANCE","IN","NSE",datetime(2026,12,7,9,0,tzinfo=timezone.utc))["lot_size"],1)
    with self.assertRaises(ValueError):load_instrument_metadata(p,"TCS","IN","NSE")
 if __name__=="__main__":unittest.main()
