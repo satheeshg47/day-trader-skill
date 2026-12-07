@@ -243,7 +243,14 @@ def run(market="US",exchange=None,symbols=None,config_path="trader/config.json",
             else:
                 item["stages"].append({"skill":"trader-analyst","status":"NOT_APPLICABLE","note":"SEC XBRL is US-only; Indian issuer filings require a separate NSE/BSE adapter"})
                 item["stages"].append({"skill":"trader-pelosi","status":"NOT_APPLICABLE","note":"US House PTR disclosures do not apply to NSE/BSE issuers"})
-            item["paper_order"]=_paper_fill(ledger,order,quote,clock,bool(execute_paper and cfg.get("mode","paper")=="paper"),float(cfg["account_value"]),int(cfg.get("max_open_positions",5)),today_local)
+            broker_kind=str(cfg.get("paper_broker","local")).lower()
+            if broker_kind=="alpaca" and market=="US" and execute_paper:
+                from trader.paper_broker import submit_alpaca_paper
+                item["paper_order"]=submit_alpaca_paper(order)
+            elif broker_kind!="local":
+                raise ValueError("unsupported paper broker for this market; India supports local paper ledger only, US supports local or Alpaca paper")
+            else:
+                item["paper_order"]=_paper_fill(ledger,order,quote,clock,bool(execute_paper and cfg.get("mode","paper")=="paper"),float(cfg["account_value"]),int(cfg.get("max_open_positions",5)),today_local)
         except (ProviderError,ValueError,KeyError,TypeError,OverflowError,RuntimeError) as exc:
             item["status"]="BLOCK";item["reason"]=str(exc)
         else:item["status"]=item.get("paper_order",{}).get("status","PAPER_READY")
