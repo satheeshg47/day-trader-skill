@@ -134,6 +134,8 @@ def load_instrument_metadata(path,symbol,market="US",exchange=None,now=None,max_
     rows=doc.get("instruments",doc if isinstance(doc,list) else [])
     row=next((r for r in rows if str(r.get("symbol","")).upper()==key and r.get("exchange",s.exchange)==s.exchange),None)
     if not row: raise ValueError("no instrument metadata for %s on %s"%(key,s.exchange))
+    source=str(row.get("source") or doc.get("source") or "")
+    if not source.startswith("https://"): raise ValueError("instrument metadata must identify an HTTPS exchange or broker source")
     asof=datetime.fromisoformat(str(row.get("as_of","")).replace("Z","+00:00"))
     clock=now or datetime.now(timezone.utc)
     if asof.tzinfo is None: asof=asof.replace(tzinfo=timezone.utc)
