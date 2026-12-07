@@ -1,7 +1,7 @@
 """Import instrument-level tick, lot and margin data from an exchange/broker CSV.
 Column names are configured explicitly; missing values are never guessed.
 """
-import argparse,csv,json,math,sys
+import argparse,csv,json,math,sys,tempfile,os
 from datetime import datetime,timezone
 from pathlib import Path
 ROOT=Path(__file__).resolve().parent.parent
@@ -45,11 +45,25 @@ def import_csv(input_path,market,exchange,mapping,source_url,as_of,output_path):
 def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--market",choices=["US","IN"],default="IN");p.add_argument("--exchange",choices=["NSE","BSE","NYSE","NASDAQ"],default="NSE")
-    p.add_argument("--input",required=True);p.add_argument("--mapping",required=True,help="JSON column map for symbol,tick_size,lot_size,margin_rate,currency")
+    p.add_argument("--input");p.add_argument("--url",help="download current CSV from an HTTPS exchange/broker URL");p.add_argument("--mapping",required=True,help="JSON column map for symbol,tick_size,lot_size,margin_rate,currency")
     p.add_argument("--source-url",required=True);p.add_argument("--as-of",required=True);p.add_argument("--output",default="trader/instruments.json")
     a=p.parse_args(argv)
     try:
-        mapping=json.loads(a.mapping);result=import_csv(a.input,a.market,a.exchange,mapping,a.source_url,a.as_of,a.output)
+        mapping=json.loads(a.mapping)
+        input_path=a.input
+        if a.url:
+            if not a.url.startswith("https://"):raise ValueError("instrument master URL must use HTTPS")
+            raw,_=http_get(a.url)
+            fd,input_path=tempfile.mkstemp(prefix="trader-instruments-",suffix=".csv")
+            with os.fdopen(fd,"wb") as fh:fh.write(raw)
+            source=a.url
+        else:
+            if not input_path:raise ValueError("provide --input or --url")
+            source=a.source_url
+        result=import_csv(input_path,a.market,a.exchange,mapping,source,a.as_of,a.output)
+        if a.url:
+            try:os.unlink(input_path)
+            except OSError:pass
         print(json.dumps(result,indent=2));return 0
     except (ValueError,OSError,ProviderError) as exc:
         print(json.dumps({"status":"BLOCK","reason":str(exc)}));return 2
