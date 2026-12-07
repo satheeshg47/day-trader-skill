@@ -21,7 +21,8 @@ def _bind_market(mod,market,exchange):
     sess,_=session_for(datetime.now().date(),market,exchange)
     from trader.market import market_timezone
     s=spec(market,exchange)
-    mod.to_eastern=lambda value: to_market(value,market)\n    if hasattr(mod,"eastern_to_utc"): mod.eastern_to_utc=lambda value: market_to_utc(value,market)
+    mod.to_eastern=lambda value: to_market(value,market)
+    if hasattr(mod,"eastern_to_utc"): mod.eastern_to_utc=lambda value: market_to_utc(value,market)
     if hasattr(mod,"ts_to_eastern"):
         from datetime import timedelta
         mod.ts_to_eastern=lambda stamp: to_market(datetime(1970,1,1)+timedelta(seconds=int(stamp)),market)
