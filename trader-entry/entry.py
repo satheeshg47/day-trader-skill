@@ -234,7 +234,7 @@ def next_open(d):
 # ---------------------------------------------------------------- Yahoo
 
 def yahoo_symbol(sym):
-    return sym.upper() if sym.upper().endswith((".NS", ".BO")) else (sym.upper() if sym.upper().endswith((".NS", ".BO")) else sym.upper().replace(".", "-"))
+    return sym.upper() if sym.upper().endswith((".NS", ".BO")) else sym.upper().replace(".", "-")
 
 
 def chart_path(sym, rng, interval):
