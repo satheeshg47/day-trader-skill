@@ -1,10 +1,12 @@
 """Market data/news adapters for US and NSE/BSE.
 Yahoo Finance endpoints are unofficial and may be delayed; timestamps are mandatory.
 """
-import argparse, email.utils, json, time, urllib.error, urllib.parse, urllib.request
+import argparse, email.utils, json, time, urllib.error, urllib.parse, urllib.request, sys
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from pathlib import Path
+ROOT=Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path: sys.path.insert(0,str(ROOT))
 from trader.market import normalize_symbol, spec, yahoo_symbol
 
 UA="day-trader-skill/3.0 (market-data; contact: configure a real contact in config)"
