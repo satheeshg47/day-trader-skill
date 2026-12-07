@@ -146,7 +146,11 @@ def load_instrument_metadata(path,symbol,market="US",exchange=None,now=None,max_
     tick=float(row.get("tick_size",0)); lot=int(row.get("lot_size",0)); margin=float(row.get("margin_rate",0))
     if not math.isfinite(tick) or tick<=0 or lot<1 or not 0<margin<=1: raise ValueError("tick_size, lot_size and margin_rate must be valid")
     if row.get("currency")!=s.currency: raise ValueError("instrument currency does not match selected market")
-    return dict(row,tick_size=tick,lot_size=lot,margin_rate=margin,symbol=key)
+    instrument_type=str(row.get("instrument_type") or "").upper()
+    segment=str(row.get("segment") or "").upper()
+    if s.market=="IN" and instrument_type not in ("EQ","EQUITY","CASH_EQUITY"): raise ValueError("only verified cash-equity instruments are supported; derivatives are blocked")
+    if s.market=="IN" and segment not in ("CM","CASH","EQUITY","NSE_CM","BSE_EQ"): raise ValueError("instrument must be in the cash/equity segment")
+    return dict(row,tick_size=tick,lot_size=lot,margin_rate=margin,symbol=key,instrument_type=instrument_type,segment=segment)
 def round_to_tick(price,market="US",tick_size=None,exchange=None):
     p=float(price); s=spec(market,exchange); tick=float(tick_size if tick_size is not None else (s.default_tick or 0))
     if not math.isfinite(p) or p<=0: raise ValueError("price must be finite and positive")
