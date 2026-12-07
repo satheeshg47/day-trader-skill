@@ -137,7 +137,10 @@ def load_instrument_metadata(path,symbol,market="US",exchange=None,now=None,max_
     asof=datetime.fromisoformat(str(row.get("as_of","")).replace("Z","+00:00"))
     clock=now or datetime.now(timezone.utc)
     if asof.tzinfo is None: asof=asof.replace(tzinfo=timezone.utc)
-    if (clock.astimezone(timezone.utc)-asof).total_seconds()>max_age_days*86400: raise ValueError("instrument metadata is stale")
+    if clock.tzinfo is None: clock=clock.replace(tzinfo=timezone.utc)
+    age=(clock.astimezone(timezone.utc)-asof).total_seconds()
+    if age<0: raise ValueError("instrument metadata timestamp is in the future")
+    if age>max_age_days*86400: raise ValueError("instrument metadata is stale")
     tick=float(row.get("tick_size",0)); lot=int(row.get("lot_size",0)); margin=float(row.get("margin_rate",0))
     if not math.isfinite(tick) or tick<=0 or lot<1 or not 0<margin<=1: raise ValueError("tick_size, lot_size and margin_rate must be valid")
     if row.get("currency")!=s.currency: raise ValueError("instrument currency does not match selected market")
@@ -147,6 +150,14 @@ def round_to_tick(price,market="US",tick_size=None,exchange=None):
     if not math.isfinite(p) or p<=0: raise ValueError("price must be finite and positive")
     if tick<=0: raise ValueError("instrument-specific tick_size is required for Indian equities")
     return round(math.floor(p/tick+0.5+1e-10)*tick,8)
+def floor_to_tick(price,market="US",tick_size=None,exchange=None):
+    p=float(price);s=spec(market,exchange);tick=float(tick_size if tick_size is not None else (s.default_tick or 0))
+    if not math.isfinite(p) or p<=0 or tick<=0: raise ValueError("positive price and instrument tick_size are required")
+    return round(math.floor(p/tick+1e-10)*tick,8)
+def ceil_to_tick(price,market="US",tick_size=None,exchange=None):
+    p=float(price);s=spec(market,exchange);tick=float(tick_size if tick_size is not None else (s.default_tick or 0))
+    if not math.isfinite(p) or p<=0 or tick<=0: raise ValueError("positive price and instrument tick_size are required")
+    return round(math.ceil(p/tick-1e-10)*tick,8)
 def position_size(account_value,risk_fraction,entry,stop,market="US",lot_size=1,max_notional_fraction=1.0,tick_size=None,margin_rate=1.0,exchange=None):
     vals=[float(x) for x in (account_value,risk_fraction,entry,stop,max_notional_fraction,margin_rate)]
     if not all(math.isfinite(x) for x in vals): raise ValueError("all sizing inputs must be finite")
