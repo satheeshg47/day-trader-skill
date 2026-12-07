@@ -1,7 +1,7 @@
 """Market data/news adapters for US and NSE/BSE.
 Yahoo Finance endpoints are unofficial and may be delayed; timestamps are mandatory.
 """
-import argparse, email.utils, json, time, urllib.error, urllib.parse, urllib.request, sys
+import argparse, email.utils, gzip, json, time, urllib.error, urllib.parse, urllib.request, sys
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from pathlib import Path
@@ -33,6 +33,16 @@ def http_get(url,timeout=15,retries=2,pause=.75):
             if attempt>=retries: break
             time.sleep(pause*(2**attempt))
     raise ProviderError("network failure for %s: %s"%(url.split("?")[0],last))
+
+def _offline_bytes(path,candidates):
+    p=Path(path)
+    if p.is_dir():
+        p=next((p/name for name in candidates if (p/name).is_file()),None)
+        if p is None: raise ProviderError("no matching offline fixture: "+", ".join(candidates))
+    try:
+        raw=p.read_bytes()
+        return gzip.decompress(raw) if str(p).endswith(".gz") else raw
+    except OSError as exc: raise ProviderError("cannot read offline fixture: %s"%exc)
 
 def fetch_chart(symbol,market="US",exchange=None,range_="3mo",interval="1d",offline=None):
     normalized=normalize_symbol(symbol,market,exchange); provider_symbol=yahoo_symbol(normalized)
