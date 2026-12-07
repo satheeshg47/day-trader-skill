@@ -46,7 +46,7 @@ def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--market",choices=["US","IN"],default="IN");p.add_argument("--exchange",choices=["NSE","BSE","NYSE","NASDAQ"],default="NSE")
     p.add_argument("--input");p.add_argument("--url",help="download current CSV from an HTTPS exchange/broker URL");p.add_argument("--mapping",required=True,help="JSON column map for symbol,tick_size,lot_size,margin_rate,currency")
-    p.add_argument("--source-url",required=True);p.add_argument("--as-of",required=True);p.add_argument("--output",default="trader/instruments.json")
+    p.add_argument("--source-url");p.add_argument("--as-of",required=True);p.add_argument("--output",default="trader/instruments.json")
     a=p.parse_args(argv)
     try:
         mapping=json.loads(a.mapping)
