@@ -73,6 +73,11 @@ def fetch_chart(symbol,market="US",exchange=None,range_="3mo",interval="1d",offl
             if row["close"] is not None: rows.append(row)
         meta=result.get("meta") or {}
         if not rows: raise ProviderError("chart has no complete price bars")
+        returned_symbol=str(meta.get("symbol") or "").upper()
+        if returned_symbol!=provider_symbol.upper(): raise ProviderError("provider symbol mismatch: requested %s but received %s"%(provider_symbol,returned_symbol or "missing"))
+        expected_currency=spec(market,exchange).currency
+        returned_currency=str(meta.get("currency") or "").upper()
+        if returned_currency!=expected_currency: raise ProviderError("provider currency mismatch: expected %s, received %s"%(expected_currency,returned_currency or "missing"))
         market_time=meta.get("regularMarketTime")
         asof=datetime.fromtimestamp(int(market_time),timezone.utc) if market_time else datetime.fromisoformat(rows[-1]["timestamp"].replace("Z","+00:00"))
         return {"symbol":normalized,"provider_symbol":provider_symbol,"market":market,"exchange":spec(market,exchange).exchange,
