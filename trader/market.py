@@ -6,7 +6,7 @@ import argparse, json, math, os, re
 from dataclasses import dataclass
 from datetime import date, datetime, time, timezone
 from pathlib import Path
-from zoneinfo import ZoneInfo
+from typing import Optional
 
 @dataclass(frozen=True)
 class MarketSpec:
@@ -17,7 +17,7 @@ class MarketSpec:
     suffix: str
     open_time: time
     close_time: time
-    default_tick: float | None
+    default_tick: Optional[float]
 
 SPECS = {
     "US": MarketSpec("US", "NYSE", "America/New_York", "USD", "", time(9,30), time(16,0), 0.01),
@@ -72,18 +72,40 @@ def yahoo_symbol(symbol,market=None,exchange=None):
     raw=str(symbol).upper()
     if raw.endswith((".NS",".BO")): return raw
     return raw.replace(".","-")
-def market_timezone(market="US"): return ZoneInfo(spec(market).timezone)
+def _nth_sunday(year,month,n):
+    d=date(year,month,1)
+    return d + __import__("datetime").timedelta(days=(6-d.weekday())%7+7*(n-1))
+def _us_offset_for_utc(value):
+    y=value.year
+    start=datetime.combine(_nth_sunday(y,3,2),time(7,0))
+    end=datetime.combine(_nth_sunday(y,11,1),time(6,0))
+    naive=value.astimezone(timezone.utc).replace(tzinfo=None) if value.tzinfo else value
+    return -4 if start<=naive<end else -5
+def market_timezone(market="US",value=None):
+    s=spec(market)
+    if s.market=="IN": return timezone(__import__("datetime").timedelta(hours=5,minutes=30))
+    offset=_us_offset_for_utc(value or datetime.now(timezone.utc))
+    return timezone(__import__("datetime").timedelta(hours=offset))
 def to_market(value,market="US"):
-    z=market_timezone(market)
     if value.tzinfo is None: value=value.replace(tzinfo=timezone.utc)
-    return value.astimezone(z).replace(tzinfo=None)
+    if spec(market).market=="IN":
+        return (value.astimezone(timezone.utc).replace(tzinfo=None)+__import__("datetime").timedelta(hours=5,minutes=30))
+    off=_us_offset_for_utc(value)
+    return value.astimezone(timezone.utc).replace(tzinfo=None)+__import__("datetime").timedelta(hours=off)
 def market_to_utc(value,market="US"):
-    z=market_timezone(market)
-    if value.tzinfo is None: value=value.replace(tzinfo=z)
-    return value.astimezone(timezone.utc).replace(tzinfo=None)
+    if value.tzinfo is not None: return value.astimezone(timezone.utc).replace(tzinfo=None)
+    if spec(market).market=="IN": return value-__import__("datetime").timedelta(hours=5,minutes=30)
+    for off in (-4,-5):
+        candidate=value-__import__("datetime").timedelta(hours=off)
+        if _us_offset_for_utc(candidate)==off:return candidate
+    raise ValueError("ambiguous or nonexistent New York local time")
 def localize(value,market="US"):
-    z=market_timezone(market)
-    return value.replace(tzinfo=z) if value.tzinfo is None else value.astimezone(z)
+    if value.tzinfo is None:
+        utc=value.replace(tzinfo=timezone.utc)
+    else: utc=value.astimezone(timezone.utc)
+    local=to_market(utc,market)
+    z=market_timezone(market,utc)
+    return local.replace(tzinfo=z)
 def calendar_dates(market="US",exchange=None,year=None):
     s=spec(market,exchange); y=year or date.today().year
     if s.market=="US": return US_HOLIDAYS.get(y)
@@ -144,7 +166,7 @@ def position_size(account_value,risk_fraction,entry,stop,market="US",lot_size=1,
 def main():
     p=argparse.ArgumentParser();p.add_argument("command",choices=["symbol","session","size"]);p.add_argument("--market",default="US");p.add_argument("--exchange");p.add_argument("--symbol");p.add_argument("--at");p.add_argument("--account",type=float);p.add_argument("--risk",type=float,default=.01);p.add_argument("--entry",type=float);p.add_argument("--stop",type=float);p.add_argument("--lot-size",type=int,default=1);p.add_argument("--tick-size",type=float);a=p.parse_args()
     if a.command=="symbol": out={"symbol":normalize_symbol(a.symbol,a.market,a.exchange)}
-    elif a.command=="session": out=session_status(datetime.fromisoformat(a.at) if a.at else datetime.now(market_timezone(a.market)),a.market,exchange=a.exchange)
+    elif a.command=="session": out=session_status(datetime.fromisoformat(a.at) if a.at else datetime.now(timezone.utc),a.market,exchange=a.exchange)
     else: out=position_size(a.account,a.risk,a.entry,a.stop,a.market,a.lot_size,tick_size=a.tick_size,exchange=a.exchange)
     print(json.dumps(out,indent=2))
 if __name__=="__main__": main()
