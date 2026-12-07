@@ -106,7 +106,8 @@ jobs:
           APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
           APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
         run: |
-          ARGS=(--market "$MARKET" --exchange "$EXCHANGE" --symbols $SYMBOLS --config trader/config.json --metadata trader/instruments.json)
+          read -r -a SYMBOL_ARRAY <<< "$SYMBOLS"
+          ARGS=(--market "$MARKET" --exchange "$EXCHANGE" --symbols "${SYMBOL_ARRAY[@]}" --config trader/config.json --metadata trader/instruments.json)
           if [ "$EXECUTE" = "true" ]; then ARGS+=(--execute-paper); fi
           python trader/orchestrator.py "${ARGS[@]}"
       - name: Upload paper report
