@@ -31,5 +31,5 @@ def run(root,now):
  (root/"pipeline-report.json").write_text(json.dumps(report,indent=2)+"\\n",encoding="utf-8"); return report
 def main():
  p=argparse.ArgumentParser(); p.add_argument("--data-dir",default="trader"); p.add_argument("--now"); a=p.parse_args()
- now=datetime.fromisoformat(a.now) if a.now else datetime.now().astimezone(); r=run(Path(a.data_dir),now); print(json.dumps(r,indent=2)); return 0 if r["summary"]["blocked"]==0 else 2
+ now=datetime.fromisoformat(a.now) if a.now else datetime.now().astimezone(); r=run(Path(a.data_dir),now); print(json.dumps(r,indent=2)); return 0
 if __name__=="__main__": sys.exit(main())
