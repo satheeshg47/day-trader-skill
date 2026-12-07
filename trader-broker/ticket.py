@@ -55,6 +55,12 @@ DOUBT_WORDS = {"no", "not", "dont", "don't", "wait", "cancel", "stop", "but", "m
                "hold", "unless", "if"}
 
 
+import sys as _sys
+from pathlib import Path as _Path
+_ROOT = str(_Path(__file__).resolve().parent.parent)
+if _ROOT not in _sys.path: _sys.path.insert(0, _ROOT)
+from trader.context import configure_market as _configure_market
+
 class TicketError(Exception):
     pass
 
@@ -648,6 +654,8 @@ def cmd_log(a):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Order tickets and your yes (trader-broker). Never places orders.")
+    ap.add_argument("--market", choices=["US","IN"], default="US", help="market context; default US")
+    ap.add_argument("--exchange", choices=["NYSE","NASDAQ","NSE","BSE"], help="exchange for the selected market")
     sub = ap.add_subparsers(dest="cmd")
 
     def clock(p):
@@ -705,6 +713,7 @@ def main(argv=None):
     clock(p)
     p.add_argument("--all", action="store_true")
     a = ap.parse_args(argv)
+    _configure_market(globals(), a.market, a.exchange)
     if not a.cmd:
         ap.print_help()
         return 1
