@@ -274,7 +274,7 @@ def yahoo_get(path):
 
 
 def to_yahoo(sym):
-    return sym.upper() if sym.upper().endswith((".NS", ".BO")) else (sym.upper() if sym.upper().endswith((".NS", ".BO")) else sym.upper().replace(".", "-"))
+    return sym.upper() if sym.upper().endswith((".NS", ".BO")) else sym.upper().replace(".", "-")
 
 
 def spark_path(symbols, rng, interval):
