@@ -17,7 +17,7 @@ def import_csv(input_path,market,exchange,mapping,source_url,as_of,output_path):
     with open(input_path,encoding="utf-8-sig",newline="") as fh:
         reader=csv.DictReader(fh)
         if not reader.fieldnames:raise ValueError("instrument CSV has no header row")
-        required=("symbol","tick_size","lot_size","margin_rate","currency")
+        required=("symbol","tick_size","lot_size","margin_rate","currency","instrument_type","segment")
         for key in required:
             if not mapping.get(key) or mapping[key] not in reader.fieldnames:raise ValueError("column mapping for %s is missing or not present in CSV"%key)
         instruments=[];seen=set()
