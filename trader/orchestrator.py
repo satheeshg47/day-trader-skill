@@ -141,9 +141,9 @@ def run(market="US",exchange=None,symbols=None,config_path="trader/config.json",
             tick=float(meta["tick_size"]) if meta else 0.01
             lot=int(meta["lot_size"]) if meta else 1
             margin=float(meta["margin_rate"]) if meta else 1.0
-            stop=round_to_tick(float(exit_result["stop"]),market,tick,exchange)
-            target=round_to_tick(float(exit_result["target"]),market,tick,exchange)
-            entry_price=round_to_tick(entry_price,market,tick,exchange)
+            stop=floor_to_tick(float(exit_result["stop"]),market,tick,exchange)
+            target=ceil_to_tick(float(exit_result["target"]),market,tick,exchange)
+            entry_price=ceil_to_tick(entry_price,market,tick,exchange)
             item["stages"].append({"skill":"trader-exit","status":"PASS","entry":entry_price,"stop":stop,"target":target,"reward_risk":float(exit_result["reward_risk"])})
             pool=_intraday_pool(intraday["rows"],entry_price,market)
             sim=skills["timemachine"].simulate(pool,entry_price,stop,target,0,10,replays=int(cfg.get("simulation_replays",500)),seed=19,window=2,side="buy")
