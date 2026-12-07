@@ -47,8 +47,7 @@ def _offline_bytes(path,candidates):
 def fetch_chart(symbol,market="US",exchange=None,range_="3mo",interval="1d",offline=None):
     normalized=normalize_symbol(symbol,market,exchange); provider_symbol=yahoo_symbol(normalized)
     if offline:
-        try: raw=Path(offline).read_bytes()
-        except OSError as exc: raise ProviderError("cannot read offline chart: %s"%exc)
+        raw=_offline_bytes(offline,[normalized+".json",provider_symbol+".json",normalized+".json.gz",provider_symbol+".json.gz"])
     else:
         query=urllib.parse.urlencode({"range":range_,"interval":interval,"events":"div,splits"})
         raw=None; errors=[]
@@ -99,8 +98,7 @@ def fetch_quote(symbol,market="US",exchange=None,offline=None,now=None,max_age_s
 def fetch_news(symbol,market="US",exchange=None,offline=None):
     normalized=normalize_symbol(symbol,market,exchange)
     if offline:
-        try: raw=Path(offline).read_bytes()
-        except OSError as exc: raise ProviderError("cannot read news fixture: %s"%exc)
+        raw=_offline_bytes(offline,[normalized+".xml",normalized+".rss","yahoo-"+normalized+".xml"])
     else:
         region="IN" if market.upper()=="IN" else "US"
         query=urllib.parse.urlencode({"s":yahoo_symbol(normalized),"region":region,"lang":"en-"+region})
