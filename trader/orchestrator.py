@@ -4,7 +4,7 @@ No live broker API is called. All fills are local simulations.
 import argparse, importlib.util, json, math, os, sys
 from datetime import datetime, timezone
 from pathlib import Path
-from trader.market import (normalize_symbol, spec, session_status, session_for, to_market,
+from trader.market import (normalize_symbol, spec, session_status, session_for, to_market, market_to_utc,
     load_instrument_metadata, position_size, round_to_tick)
 from trader.providers import fetch_chart, fetch_quote, fetch_news, ProviderError
 
@@ -21,7 +21,7 @@ def _bind_market(mod,market,exchange):
     sess,_=session_for(datetime.now().date(),market,exchange)
     from trader.market import market_timezone
     s=spec(market,exchange)
-    mod.to_eastern=lambda value: to_market(value,market)
+    mod.to_eastern=lambda value: to_market(value,market)\n    if hasattr(mod,"eastern_to_utc"): mod.eastern_to_utc=lambda value: market_to_utc(value,market)
     if hasattr(mod,"ts_to_eastern"):
         from datetime import timedelta
         mod.ts_to_eastern=lambda stamp: to_market(datetime(1970,1,1)+timedelta(seconds=int(stamp)),market)
@@ -170,7 +170,7 @@ def run(market="US",exchange=None,symbols=None,config_path="trader/config.json",
             else:
                 item["stages"].append({"skill":"trader-analyst","status":"NOT_APPLICABLE","note":"SEC XBRL does not cover most Indian issuers; no Indian filing adapter is configured."})
                 item["stages"].append({"skill":"trader-pelosi","status":"NOT_APPLICABLE","note":"US House PTR data is not relevant to NSE/BSE issuers."})
-            item["paper_order"]=_paper_fill(ledger,order,quote,clock,bool(execute_paper and cfg.get("mode","paper")=="paper"))
+            item["paper_order"]=_paper_fill(ledger,order,quote,clock,bool(execute_paper and cfg.get("mode","paper")=="paper"),float(cfg["account_value"]),int(cfg.get("max_open_positions",5)))
         except (ProviderError,ValueError,KeyError,TypeError,OverflowError,RuntimeError) as exc:
             item["status"]="BLOCK";item["reason"]=str(exc)
         else:item["status"]=item.get("paper_order",{}).get("status","PAPER_READY")
