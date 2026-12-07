@@ -88,6 +88,12 @@ KEYWORDS = [
 ]
 
 
+import sys as _sys
+from pathlib import Path as _Path
+_ROOT = str(_Path(__file__).resolve().parent.parent)
+if _ROOT not in _sys.path: _sys.path.insert(0, _ROOT)
+from trader.context import configure_market as _configure_market
+
 class NewsError(Exception):
     pass
 
@@ -192,7 +198,7 @@ class Fetcher(object):
 
 
 def yahoo_symbol(ticker):
-    return ticker.upper().replace(".", "-")
+    return ticker.upper() if ticker.upper().endswith((".NS", ".BO")) else ticker.upper().replace(".", "-")
 
 
 def cik_map(fetcher, state):
@@ -480,6 +486,8 @@ def _json_ready(items):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--market", choices=["US","IN"], default="US", help="market context; default US")
+    ap.add_argument("--exchange", choices=["NYSE","NASDAQ","NSE","BSE"], help="exchange for the selected market")
     ap.add_argument("--tickers", nargs="*", help="default: watchlist + plan + portfolio")
     ap.add_argument("--portfolio", default="trader/portfolio.json")
     ap.add_argument("--watchlist", default="trader/watchlist.json")
@@ -498,6 +506,7 @@ def main(argv=None):
     ap.add_argument("--dry-run", action="store_true", help="do not update the state file")
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args(argv)
+    _configure_market(globals(), args.market, args.exchange)
 
     if args.tickers:
         watch = {t.upper(): None for t in args.tickers}
@@ -513,7 +522,7 @@ def main(argv=None):
     state = load_json(args.state) or {}
     errors = []
     ua = sec_user_agent(args.user_agent, args.config)
-    sec = not args.no_sec
+    sec = not args.no_sec and args.market == "US"
     if sec and not ua and not args.offline:
         errors.append("SEC filings skipped: set sec_user_agent in trader/config.json or "
                       "SEC_USER_AGENT (\"Your Name you@example.com\") to include them")

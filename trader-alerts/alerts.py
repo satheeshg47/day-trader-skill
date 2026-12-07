@@ -96,6 +96,12 @@ CLOSE = datetime.time(16, 0)
 EARLY = datetime.time(13, 0)
 
 
+import sys as _sys
+from pathlib import Path as _Path
+_ROOT = str(_Path(__file__).resolve().parent.parent)
+if _ROOT not in _sys.path: _sys.path.insert(0, _ROOT)
+from trader.context import configure_market as _configure_market
+
 class AlertError(Exception):
     pass
 
@@ -198,7 +204,7 @@ def stooq_url(sym):
 
 
 def yahoo_url(sym, host=YAHOO_HOSTS[0]):
-    return "https://%s/v8/finance/chart/%s?range=1d&interval=1d" % (host, sym.upper().replace(".", "-"))
+    return "https://%s/v8/finance/chart/%s?range=1d&interval=1d" % (host, (sym.upper() if sym.upper().endswith((".NS", ".BO")) else sym.upper().replace(".", "-")))
 
 
 def parse_stooq(text, sym):
@@ -717,6 +723,8 @@ def cmd_reset(a):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Price alerts and the NYSE clock (trader-alerts).")
+    ap.add_argument("--market", choices=["US","IN"], default="US", help="market context; default US")
+    ap.add_argument("--exchange", choices=["NYSE","NASDAQ","NSE","BSE"], help="exchange for the selected market")
     sub = ap.add_subparsers(dest="cmd")
 
     def net(p):
@@ -772,6 +780,7 @@ def main(argv=None):
     p.add_argument("id")
     p.add_argument("--state", default="trader/state/alerts.json")
     a = ap.parse_args(argv)
+    _configure_market(globals(), a.market, a.exchange)
     if not a.cmd:
         ap.print_help()
         return 1

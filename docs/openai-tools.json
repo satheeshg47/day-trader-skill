@@ -1,0 +1,104 @@
+{
+  "tools": [
+    {
+      "type": "function",
+      "function": {
+        "name": "run_paper_pipeline",
+        "description": "Run the US or NSE/BSE trading research and paper-risk pipeline. Dry-run by default. Set confirm_paper=true only after the user explicitly confirms a paper fill. Never sends live orders.",
+        "strict": true,
+        "parameters": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "market": {
+              "type": "string",
+              "enum": [
+                "US",
+                "IN"
+              ]
+            },
+            "exchange": {
+              "type": "string",
+              "enum": [
+                "NYSE",
+                "NASDAQ",
+                "NSE",
+                "BSE"
+              ]
+            },
+            "symbols": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "minItems": 1,
+              "maxItems": 50
+            },
+            "confirm_paper": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "market",
+            "symbols",
+            "confirm_paper"
+          ]
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "get_paper_report",
+        "description": "Retrieve the most recent dry-run or paper-trading report.",
+        "strict": true,
+        "parameters": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {},
+          "required": []
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "validate_instrument_metadata",
+        "description": "Validate current sourced tick size, lot size, currency and margin metadata for NSE/BSE symbols.",
+        "strict": true,
+        "parameters": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "market": {
+              "type": "string",
+              "enum": [
+                "IN"
+              ]
+            },
+            "exchange": {
+              "type": "string",
+              "enum": [
+                "NSE",
+                "BSE"
+              ]
+            },
+            "symbols": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "minItems": 1,
+              "maxItems": 50
+            }
+          },
+          "required": [
+            "market",
+            "exchange",
+            "symbols"
+          ]
+        }
+      }
+    }
+  ]
+}

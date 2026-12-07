@@ -216,8 +216,55 @@ tests/              unittest suite + offline fixtures
 MIT. Made by [Jake Schincariol](https://opusjake.ai).
 
 
+
 ## US + Indian markets and ChatGPT
 
-This fork adds dual-market primitives and a fail-closed paper pipeline. See [ChatGPT instructions](CHATGPT_INSTRUCTIONS.md), [ChatGPT setup guide](docs/CHATGPT.md), and [audit / verification record](docs/AUDIT.md). The shared helpers are in `trader/market.py`; run `python trader/market.py --help` for symbol, session and sizing commands. The dry-run orchestrator is `python trader/pipeline.py --data-dir trader`. Configure `trader/config.json` and `trader/candidates.json` from the example files first.
+This branch keeps US as the default and adds explicit NSE/BSE support. The production-facing paper runner is `trader/orchestrator.py`; `trader/pipeline.py` remains as the earlier candidate-gate compatibility tool.
 
-The scheduled workflow is a fail-closed candidate/risk gate and dry-run report generator, not yet a fully connected scanner-to-broker pipeline. It does not invoke all eleven skills or connect an Indian data provider/broker. It is paper/dry-run only and never submits a live order. The original skill scripts retain their Python 3.8+ baseline; the new timezone helper uses Python 3.9+ (`zoneinfo`). Exchange calendars and instrument-specific tick/lot/margin/tax metadata must be maintained from official current sources; the bundled holiday dates are illustrative and not a complete live trading calendar.
+### Run from Android / Termux
+
+Install Python 3.8+ and Git in Termux, clone the repository, then:
+
+```sh
+cp trader/config.example.json trader/config.json
+# Edit account_value, symbols, risk_fraction and limits in trader/config.json.
+```
+
+For a US dry run:
+
+```sh
+python trader/orchestrator.py --market US --exchange NYSE --symbols AAPL MSFT --config trader/config.json
+```
+
+For NSE/BSE, import current tick/lot/margin data from the official exchange or broker instrument master. The CSV column mapping must identify all five fields; margin must not be guessed:
+
+```sh
+python trader/metadata.py --market IN --exchange NSE --input instrument-master.csv --mapping '{"symbol":"SYMBOL","tick_size":"TICK_SIZE","lot_size":"LOT_SIZE","margin_rate":"MARGIN_RATE","currency":"CURRENCY"}' --source-url 'https://OFFICIAL-EXCHANGE-OR-BROKER-SOURCE' --as-of '2026-12-07T08:00:00Z' --output trader/instruments.json
+python trader/orchestrator.py --market IN --exchange NSE --symbols RELIANCE.NS TCS.NS --config trader/config.json --metadata trader/instruments.json
+```
+
+The dry run writes `trader/state/orchestrator-report.json`. It will block if the market is closed, the calendar year is unverified, the quote is stale, the news feed has unusable timestamps, instrument metadata is missing/stale, the simulation fails, or risk/budget checks fail.
+
+To record a local simulated fill after reviewing the report, explicitly add `--execute-paper`. This updates `trader/state/paper-ledger.json`; it does not send an order to an exchange. India supports local paper ledger only. US can optionally use the fixed Alpaca paper endpoint by setting `paper_broker: "alpaca"` in config and supplying `APCA_API_KEY_ID` and `APCA_API_SECRET_KEY` as environment secrets. The Alpaca adapter has no configurable base URL and cannot call the live host.
+
+### Run from the GitHub mobile app
+
+1. Open this repository in GitHub.
+2. Open **Actions** and choose **Dual-market paper assistant**.
+3. Tap **Run workflow**, select US or IN, choose the matching exchange, enter symbols, and leave **Record a paper fill** off for a dry run.
+4. Open the completed run and download the `dual-market-paper-report` artifact.
+
+For scheduled dry runs, configure repository variables `TRADER_US_SYMBOLS` and `TRADER_IN_SYMBOLS`. For India, configure the repository secret `TRADER_INSTRUMENTS_JSON` with a current source-attributed metadata JSON file. Optional account/risk overrides can be stored in `TRADER_CONFIG_JSON`. Never store broker credentials in source files.
+
+### ChatGPT
+
+- Custom GPT Actions: import `docs/openapi.yaml` after deploying `trader/api.py` behind a public HTTPS reverse proxy.
+- OpenAI API function tools: use `docs/openai-tools.json`.
+- Full setup and security details: [docs/CHATGPT.md](docs/CHATGPT.md).
+- API requires `TRADER_API_TOKEN` (32+ characters). There is no live-order endpoint.
+
+### Market data and safety boundaries
+
+Yahoo Finance chart and RSS feeds are unofficial, can be delayed/rate-limited and are not guaranteed execution quotes. A fresh timestamp is necessary but not a guarantee of exchange-real-time data. Do not use this feed as an execution guarantee. The NSE/BSE 2027 calendar is not assumed until official dates are available; unknown calendar years block. The Indian instrument master is user-supplied from a current official exchange/broker source and is rejected if stale or missing tick/lot/margin/currency values.
+
+SEC XBRL and US House PTR research remain US-only. Indian filings and broker integrations require separate verified adapters. No live order transmission is implemented. This software is educational, not investment advice.

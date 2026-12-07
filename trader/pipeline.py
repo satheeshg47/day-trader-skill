@@ -12,13 +12,13 @@ def evaluate(c,cfg,now):
  if market not in {"US","IN"}: return {"status":"BLOCK","reason":"unsupported market"}
  try:
   symbol=normalize_symbol(c.get("symbol",""),market,c.get("exchange")); entry=float(c["entry"]); stop=float(c["stop"])
-  sess=session_status(now,market,cfg.get("calendar_verified") is True)
+  sess=session_status(now,market,cfg.get("calendar_verified") is True,c.get("exchange") or cfg.get("exchange"))
   if not sess["calendar_known"] or not sess["reference_holiday_data_present"]: return {"status":"BLOCK","reason":"official exchange holiday calendar is not verified for this year"}
   if not sess["is_open"]: return {"status":"BLOCK","reason":"market is closed"}
   if c.get("news_block",False): return {"status":"BLOCK","reason":"news/catalyst gate blocked"}
   if c.get("simulation_passed") is not True: return {"status":"BLOCK","reason":"simulation not explicitly passed"}
   if c.get("quote_stale",True): return {"status":"BLOCK","reason":"quote missing or stale"}
-  sized=position_size(float(cfg["account_value"]),float(cfg.get("risk_fraction",.005)),entry,stop,market,int(c.get("lot_size",1)),float(cfg.get("max_notional_fraction",.25)))
+  sized=position_size(float(cfg["account_value"]),float(cfg.get("risk_fraction",.005)),entry,stop,market,int(c.get("lot_size",1)),float(cfg.get("max_notional_fraction",.25)),float(c.get("tick_size",0)) or None,1.0,c.get("exchange"))
   if sized["status"]!="PASS": return {"status":"BLOCK","reason":"risk budget cannot fund one valid lot","sizing":sized}
   return {"status":"PAPER_READY","mode":"paper/dry-run","market":market,"symbol":symbol,"sizing":sized,"broker_order_sent":False,"requires_human_review":True}
  except (KeyError,TypeError,ValueError,OverflowError) as e: return {"status":"BLOCK","reason":str(e)}

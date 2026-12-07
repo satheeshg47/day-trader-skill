@@ -93,6 +93,12 @@ CLOSE = datetime.time(16, 0)
 EARLY = datetime.time(13, 0)
 
 
+import sys as _sys
+from pathlib import Path as _Path
+_ROOT = str(_Path(__file__).resolve().parent.parent)
+if _ROOT not in _sys.path: _sys.path.insert(0, _ROOT)
+from trader.context import configure_market as _configure_market
+
 class PlanError(Exception):
     pass
 
@@ -391,7 +397,7 @@ def read_text(path):
 
 
 def load_chart(sym, interval, day, offline=None):
-    ysym = sym.upper().replace(".", "-")
+    ysym = (sym.upper() if sym.upper().endswith((".NS", ".BO")) else sym.upper().replace(".", "-"))
     if offline:
         path = offline
         if os.path.isdir(offline):
@@ -693,6 +699,9 @@ def cmd_show(a):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Exit Planner (trader-exit): the stop and target before the entry.")
+    ap.add_argument("--market", choices=["US","IN"], default="US", help="market context; default US")
+    ap.add_argument("--exchange", choices=["NYSE","NASDAQ","NSE","BSE"], help="exchange for the selected market")
+    ap.add_argument("--tick-size", type=float, help="required for standalone Indian exit plans; load from current instrument master")
     sub = ap.add_subparsers(dest="cmd")
     p = sub.add_parser("plan", help="set the stop and target")
     p.add_argument("--from", dest="from_path", metavar="PATH", help="entry.json to plan from (default trader/entry.json)")
@@ -721,6 +730,14 @@ def main(argv=None):
     p.add_argument("--now")
     p.add_argument("--json", action="store_true")
     a = ap.parse_args(argv)
+    _configure_market(globals(), a.market, a.exchange)
+    if a.market == "IN":
+        if not a.tick_size or a.tick_size <= 0:
+            print("exit: Indian plans require --tick-size from current instrument metadata; use orchestrator for automatic metadata validation", file=sys.stderr)
+            return 2
+        from trader.market import ceil_to_tick, floor_to_tick
+        cents = lambda value: Decimal(str(ceil_to_tick(float(value), "IN", a.tick_size, a.exchange)))
+        floor_cents = lambda value: Decimal(str(floor_to_tick(float(value), "IN", a.tick_size, a.exchange)))
     if not a.cmd:
         ap.print_help()
         return 1
